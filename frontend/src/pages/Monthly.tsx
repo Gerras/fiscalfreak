@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink } from 'lucide-react'
 import type { MonthlyData, MonthlySnapshot } from '../api/generated'
 import { getMonthlyOptions, getMonthlyQueryKey, saveMonthlyMutation } from '../api/generated/@tanstack/react-query.gen'
+import { MonthPicker } from '../components/MonthPicker'
 import { Alert, Button, Card, CurrencyInput, SaveBar, StatusBadge, inputClass } from '../components/ui'
 import { localMonth, money, monthLabel, saveError } from '../utils'
 import {
@@ -84,9 +85,7 @@ function Planner({ source, plans }: { source: MonthlySnapshot; plans: Plans }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="text-xl font-semibold tracking-tight">Monthly cash</h2>
-          <input type="month" id="plan-month" min={source.firstMonth} max="2099-12" aria-label="Plan month"
-            value={month} className={inputClass} disabled={save.isPending} onChange={event => chooseMonth(event.target.value)} />
-          <Button id="today-plan" disabled={save.isPending} onClick={() => chooseMonth(localMonth())}>This month</Button>
+          <MonthPicker month={month} chooseMonth={chooseMonth} firstMonth={source.firstMonth} disabled={save.isPending} />
         </div>
         <SaveBar id="plan" dirty={dirty} invalid={!!invalid} saving={save.isPending}
           saved={save.isSuccess || Object.keys(saved).length > 0}

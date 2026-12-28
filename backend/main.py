@@ -2,16 +2,20 @@
 import sqlite3
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 import finance_db
-from analyze import cents, csv_text, read_report
+from analyze import cents, csv_text, read_report, read_spending
 from monthly import planner_snapshot
 from .local_docs import install_docs
-from .schemas import ApiError, Dashboard, MonthlyData, MonthlyPlan, MonthlyUpdate, Revision, SavingsData
+from .schemas import (
+    ApiError, Dashboard, MonthlyData, MonthlyPlan, MonthlyUpdate, Revision, SavingsData,
+    SpendingReport, SpendingTransaction,
+)
 
 DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
 app = FastAPI(
@@ -51,6 +55,8 @@ async def local_requests(request: Request, call_next):
 
 @app.exception_handler(RequestValidationError)
 async def invalid_input(request: Request, exc: RequestValidationError):
+    if request.method == "GET":
+        return await request_validation_exception_handler(request, exc)
     return JSONResponse({"detail": "Invalid plan"}, 400)
 
 
@@ -84,6 +90,17 @@ def dashboard() -> Dashboard:
         for row in review
     ]
     return Dashboard.model_validate(report)
+
+
+@app.get("/api/spending", operation_id="getSpending", responses=READ_ERRORS)
+def spending(period: str = Query(pattern=r"^[1-9][0-9]{3}-(0[1-9]|1[0-2])$")) -> SpendingReport:
+    """Purchases and merchant refunds counted in the Overview period, in CAD cents."""
+    with finance_db.session() as db:
+        rows = read_spending(db, period)
+    return SpendingReport(period=period, transactions=[
+        SpendingTransaction(**{key: row[key] for key in SpendingTransaction.model_fields})
+        for row in rows
+    ])
 
 
 @app.get("/api/monthly", operation_id="getMonthly", responses=READ_ERRORS)

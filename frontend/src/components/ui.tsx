@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
-import { AlertTriangle, ChevronDown, Save, Undo2, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, ChevronDown, Save, Undo2, type LucideIcon } from 'lucide-react'
 import { display } from '../utils'
 
 export function Card({ title, actions, children }: {
@@ -25,6 +25,10 @@ const statColors = {
   review: 'bg-amber-50 text-amber-800',
 }
 
+export function StatGrid({ children }: { children: ReactNode }) {
+  return <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{children}</div>
+}
+
 export function StatCard({ title, value, detail, icon: Icon, tone = 'default' }: {
   title: string
   value: string
@@ -45,7 +49,7 @@ export function StatCard({ title, value, detail, icon: Icon, tone = 'default' }:
       <strong className="my-1 block text-xl font-semibold tracking-tight wrap-anywhere sm:text-2xl xl:text-3xl">
         {value}
       </strong>
-      <p className={`text-xs ${featured ? 'text-emerald-50' : 'text-muted'}`}>{detail}</p>
+      <p className={`text-xs wrap-anywhere ${featured ? 'text-emerald-50' : 'text-muted'}`}>{detail}</p>
     </article>
   )
 }
@@ -87,31 +91,49 @@ export function Details({ title, description, children }: {
   )
 }
 
-export function DataTable({ headers, rows, numeric = [], sticky = false }: {
+export function DataTable({ headers, rows, numeric = [], sticky = false, stickyLast = false, rowKeys, sort }: {
   headers: string[]
   rows: ReactNode[][]
   numeric?: number[]
   sticky?: boolean
+  stickyLast?: boolean
+  rowKeys?: string[]
+  sort?: {
+    column: number
+    direction: 'ascending' | 'descending'
+    change: (column: number) => void
+  }
 }) {
   if (!rows.length) return <p className="py-4 text-sm text-muted">No entries to show.</p>
+  const fixed = (index: number) => (sticky && index === 0) || (stickyLast && index === headers.length - 1)
   const columnClass = (index: number) => [
-    'px-3 py-3',
+    stickyLast ? 'px-1.5 py-3 sm:px-3' : 'px-3 py-3',
     numeric.includes(index) ? 'text-right whitespace-nowrap' : 'text-left',
     sticky && !index ? 'sticky left-0 max-w-44 font-medium sm:max-w-xs' : '',
+    stickyLast && index === headers.length - 1 ? 'sticky right-0 border-l border-line' : '',
   ].join(' ')
   return (
     <div className="max-h-[60vh] max-w-full overflow-auto">
       <table className="w-full border-separate border-spacing-0 text-sm">
         <thead>
-          <tr>{headers.map((header, i) => (
-            <th key={header} scope="col" className={`${columnClass(i)} sticky top-0 ${sticky && !i ? 'z-10' : 'z-1'} border-b border-line bg-paper text-xs font-semibold text-muted`}>
-              {header}
-            </th>
-          ))}</tr>
+          <tr>{headers.map((header, i) => {
+            const direction = sort?.column === i ? sort.direction : undefined
+            const Icon = direction === 'ascending' ? ArrowUp : direction === 'descending' ? ArrowDown : ArrowUpDown
+            return (
+              <th key={header} scope="col" aria-sort={direction} className={`${columnClass(i)} sticky top-0 ${fixed(i) ? 'z-10' : 'z-1'} border-b border-line bg-paper text-xs font-semibold text-muted`}>
+                {sort ? (
+                  <button type="button" onClick={() => sort.change(i)}
+                    className={`print-visible inline-flex items-center gap-1 whitespace-nowrap hover:text-brand ${direction ? 'text-brand' : ''}`}>
+                    {header}<Icon size={14} aria-hidden className="print:hidden" />
+                  </button>
+                ) : header}
+              </th>
+            )
+          })}</tr>
         </thead>
         <tbody>
           {rows.map((row, index) => (
-            <tr key={index} className="group/row">
+            <tr key={rowKeys?.[index] ?? index} className="group/row">
               {row.map((cell, i) => (
                 <td key={i} className={`${columnClass(i)} border-b border-line bg-white align-top group-last/row:border-none group-hover/row:bg-paper`}>
                   {cell}

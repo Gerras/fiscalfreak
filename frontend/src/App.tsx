@@ -3,14 +3,17 @@ import { useQuery } from '@tanstack/react-query'
 import { CalendarDays, CircleDollarSign, ClipboardList, ShoppingBasket, Wallet } from 'lucide-react'
 import { getDashboardOptions } from './api/generated/@tanstack/react-query.gen'
 import type { Dashboard } from './api/generated'
-import { Alert, StatCard } from './components/ui'
+import { Alert, StatCard, StatGrid } from './components/ui'
 import { Actuals, Categories, Groceries, Overview, Recurring, Review } from './pages/Reports'
 import { Monthly } from './pages/Monthly'
 import { Savings } from './pages/Savings'
+import { Spending, SpendingSummary, useSpending } from './pages/Spending'
+import { spendingLink } from './pages/urlFilters'
 import { money, monthLabel } from './utils'
 
 const tabs = [
   ['overview', 'Overview'],
+  ['spending', 'Spending'],
   ['categories', 'Categories'],
   ['groceries', 'Groceries'],
   ['budget', 'Recurring budget'],
@@ -29,17 +32,18 @@ function SummaryCards({ data }: { data: Dashboard }) {
   const period = latest ? data.periods[latest] : undefined
   const label = latest ? monthLabel(latest) + (period?.complete ? '' : ' · Partial') : 'No transactions'
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+    <StatGrid>
       <StatCard title="Net spending" tone="featured" icon={CircleDollarSign} value={money(period?.total ?? 0)} detail={label} />
       <StatCard title="Groceries" icon={ShoppingBasket} value={money(period?.categories.Groceries ?? 0)} detail={label} />
       <StatCard title="Recurring budget" tone="budget" icon={Wallet} value={money(data.forecast.monthly_equivalent)} detail="Monthly equivalent" />
       <StatCard title="Review queue" tone="review" icon={ClipboardList} value={String(data.review_count)} detail={data.review_count === 1 ? 'Flagged transaction' : 'Flagged transactions'} />
-    </div>
+    </StatGrid>
   )
 }
 
 function DashboardView({ data }: { data: Dashboard }) {
   const [selected, select] = useState(currentTab)
+  const spending = useSpending(data, selected === 'spending')
   const navigation = useRef<HTMLElement>(null)
   useEffect(() => {
     const change = () => select(currentTab())
@@ -61,14 +65,18 @@ function DashboardView({ data }: { data: Dashboard }) {
     }
   }, [selected])
 
-  function selectTab(id: string) {
+  function selectTab(id: string, month?: string) {
     if (window.location.hash !== '#' + id) {
-      const url = new URL(window.location.href)
+      const url = new URL(month ? spendingLink(month) : window.location.href, window.location.href)
       if (selected === 'budget') url.searchParams.delete('status')
+      if (selected === 'spending') {
+        for (const key of ['month', 'category', 'day']) url.searchParams.delete(key)
+      }
       url.hash = id
       window.history.pushState(null, '', url)
     }
     select(currentTab())
+    if (month) document.getElementById('tab-spending')?.focus({ preventScroll: true })
     if (navigation.current?.getBoundingClientRect().top === 0) {
       navigation.current.scrollIntoView({ block: 'start' })
     }
@@ -91,7 +99,8 @@ function DashboardView({ data }: { data: Dashboard }) {
   }
 
   const pages = {
-    overview: <Overview data={data} active={selected === 'overview'} />,
+    overview: <Overview data={data} active={selected === 'overview'} openSpending={month => selectTab('spending', month)} />,
+    spending: selected === 'spending' && <Spending state={spending} />,
     categories: <Categories data={data} />,
     groceries: <Groceries data={data} />,
     budget: <Recurring forecast={data.forecast} active={selected === 'budget'} />,
@@ -103,7 +112,7 @@ function DashboardView({ data }: { data: Dashboard }) {
 
   return (
     <>
-      <SummaryCards data={data} />
+      {selected === 'spending' ? <SpendingSummary periods={data.periods} state={spending} /> : <SummaryCards data={data} />}
       <nav ref={navigation} role="tablist" aria-label="Dashboard sections" onKeyDown={navigate}
         className="sticky top-0 z-20 flex gap-1 overflow-x-auto rounded-xl border border-line bg-white p-1.5 shadow-xs">
         {tabs.map(([id, label]) => (

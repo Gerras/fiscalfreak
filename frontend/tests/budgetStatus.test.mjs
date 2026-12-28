@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { restoreBudgetStatus, saveBudgetStatus } from '../src/pages/budgetStatus.ts'
+import { restoreFilter, saveFilters, spendingLink } from '../src/pages/urlFilters.ts'
+
+const restoreBudgetStatus = statuses => restoreFilter('status', statuses)
+const saveBudgetStatus = status => saveFilters({ status })
 
 const statuses = ['active', 'cancelled']
 const key = 'fiscalfreak.budget.status'
@@ -11,6 +14,10 @@ function browser(t, query = '') {
   const history = {
     state: { page: 1 },
     replaceState(state, _, url) {
+      this.state = state
+      location.href = url.href
+    },
+    pushState(state, _, url) {
       this.state = state
       location.href = url.href
     },
@@ -68,4 +75,37 @@ test('the URL still works if the browser blocks storage', t => {
   saveBudgetStatus('active')
   assert.equal(location.href, 'https://example.test/?view=compact&status=active#budget')
   assert.equal(restoreBudgetStatus(statuses), 'active')
+})
+
+test('a spending link resets period filters and preserves unrelated parameters', t => {
+  const { location } = browser(t, '&month=2025-12&day=2025-12-21&category=Dining&status=active')
+  assert.equal(spendingLink('2026-01'), '?view=compact&month=2026-01#spending')
+  assert.match(location.href, /#budget$/)
+})
+
+test('Spending restores a valid saved month or falls back to the latest period', t => {
+  const months = ['2025-12', '2026-01']
+  const { location, localStorage } = browser(t)
+  const savedMonth = 'fiscalfreak.spending.month'
+  location.href = 'https://example.test/#spending'
+  localStorage.set(savedMonth, '2025-12')
+  assert.equal(restoreFilter('month', months, months.at(-1)), '2025-12')
+  location.href = 'https://example.test/?month=invalid&day=2025-12-25&category=Dining#spending'
+  localStorage.set(savedMonth, '2021-04')
+  assert.equal(restoreFilter('month', months, months.at(-1)), '2026-01')
+  assert.equal(location.href, 'https://example.test/?month=2026-01#spending')
+  assert.equal(localStorage.get(savedMonth), '2026-01')
+})
+
+test('a valid spending URL restores the month and keeps public filters out of local storage', t => {
+  const { location, localStorage, history } = browser(t)
+  location.href = 'https://example.test/?month=2025-12&day=2025-12-21&category=Dining#spending'
+  const months = ['2025-12', '2026-01']
+  assert.equal(restoreFilter('month', months, months.at(-1)), '2025-12')
+  assert.equal(location.href, 'https://example.test/?month=2025-12&day=2025-12-21&category=Dining#spending')
+  saveFilters({ month: '2026-01', day: '', category: '' }, true)
+  assert.equal(history.state, null)
+  assert.equal(location.href, 'https://example.test/?month=2026-01#spending')
+  saveFilters({ category: 'Groceries' })
+  assert.deepEqual([...localStorage], [['fiscalfreak.spending.month', '2026-01']])
 })

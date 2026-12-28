@@ -6,12 +6,20 @@
 
 FiscalFreak is a local household budget dashboard for Windows. Import your bank and credit card exports, see what you spent, and work out how much cash is left after bills. Your records stay in a SQLite database on your computer. You never need to connect a bank account.
 
-- **Track spending** by month, category and grocery store. Spot refunds, transfers and transactions that need a second look.
+- **Explore spending** by month, day, category, merchant and account. Check which purchases and refunds make up each monthly total.
 - **Keep tabs on subscriptions** by comparing actual charges with monthly, quarterly and annual budgets.
 - **Plan payday** with separate totals for bills due by the 15th and by month-end. Set a reserve and see what remains.
 - **Give savings a job** by assigning money to goals and tracking the amount still available.
 
-The dashboard uses Canadian dollars. Try the fictional demo in a separate checkout to explore all eight tabs without importing personal data.
+The dashboard uses Canadian dollars. Try the fictional demo in a separate checkout to explore all nine tabs without importing personal data.
+
+## Explore a month
+
+Select a bar or a month in Overview to open Spending for that period. You can also use the month selector or arrows in Spending. The dates shown follow the same calendar or billing cycle as Overview.
+
+Select a day, category or merchant to narrow the transaction table. Combine those filters with an account or a search for a merchant or statement description. The table shows the matching count and net total. The cards and charts always describe the full selected period. Clear filters to see every purchase and refund for that period again.
+
+The URL keeps the month, day and category. Account, merchant and search filters stay out of the URL and browser storage. Opening Spending without a month restores the last month selected in that browser, or the latest available period on a first visit.
 
 ## First install on Windows
 
@@ -70,7 +78,7 @@ Use the virtual environment's Python for all commands. On Windows use `.\.venv\S
 3. Run `python -B convert_exports.py` for staged exports and `python -B analyze.py`. Reload the dashboard. Use **Save on PC** for changes in Monthly and Savings. A conflict means another tab has saved a newer revision.
 4. Open [Review](http://127.0.0.1:8765/#review) to check flagged transactions, coverage by account and excluded movements. You can download the review queue and full ledger as CSV files.
 
-React is the only dashboard. FastAPI reads all eight tabs and both CSV downloads directly from SQLite. The app works without a `data/reports/` directory. The old standalone HTML snapshot is retired. Any previously generated copies contain private data and will no longer update.
+React is the only dashboard. FastAPI reads all nine tabs and both CSV downloads directly from SQLite. The app works without a `data/reports/` directory. The old standalone HTML snapshot is retired. Any previously generated copies contain private data and will no longer update.
 
 To edit rules, export a new working file using `python -B finance_db.py export merchants data/config/merchants-edit.json`. Keep its revision sidecar, edit the JSON, then run `python -B finance_db.py import merchants data/config/merchants-edit.json`. Substitute `recurring` for subscription changes. Use a new filename each time. Run `python -B analyze.py` to apply merchant rules to existing transactions. Recurring changes appear when you reload the dashboard.
 
@@ -101,6 +109,8 @@ To upgrade an existing installation, stop the server, run `.\scripts\setup.ps1` 
 The legacy `migrate` command is for importing old JSON inputs from `data/config/` and original exports into a missing database. Never run the legacy migration to initialize a new empty household. Use `init` for that purpose. Use the restore script for encrypted archives.
 
 FastAPI serves the React and Tailwind dashboard on the loopback interface. The API uses integer CAD cents. See [the local API documentation](http://127.0.0.1:8765/docs) and [OpenAPI specification](http://127.0.0.1:8765/openapi.json). Interactive PUT requests save to the local database. Update `backend/schemas.py` and `backend/main.py`, keep operation IDs stable, then regenerate the client.
+
+`GET /api/spending?period=YYYY-MM` accepts a period key from `GET /api/dashboard`. It returns the transactions counted in that period's net spending, including refunds as negative amounts. It respects the saved date range and pending policy. Valid periods with no spending return an empty list.
 
 | Command inside `frontend/` | Purpose |
 | --- | --- |
