@@ -4,16 +4,9 @@ from pathlib import Path
 import re
 import sys
 
-import finance_db
-from settings import DATA_DIR, HOST, PORT, ROOT
+from settings import HOST, PORT, ROOT
 
 ADDRESS = (HOST, PORT)
-REPORTS = DATA_DIR / "reports"
-
-
-def read_plans():
-    with finance_db.session() as db:
-        return finance_db.read_plans(db)
 
 
 def validate_plan(plan):

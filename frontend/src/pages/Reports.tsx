@@ -10,32 +10,21 @@ const SpendingChart = lazy(() => import('../components/SpendingChart'))
 export function Overview({ data, active }: ReportProps & { active: boolean }) {
   const periods = Object.entries(data.periods)
   return (
-    <>
-      <Card title="Monthly spending" actions={<span className="text-sm text-muted">Total for all periods <strong className="ml-1 text-ink">{money(data.net)}</strong></span>}>
-        {active && (
-          <Suspense fallback={<div className="h-56" />}>
-            <SpendingChart periods={data.periods} />
-          </Suspense>
-        )}
-        <DataTable sticky headers={['Period', 'Dates', 'Coverage', 'Purchases', 'Refunds', 'Net spending', 'Pending excluded']}
-          numeric={[3, 4, 5, 6]} rows={periods.map(([month, p]) => [
-            <span className="whitespace-nowrap">{month}</span>,
-            <span className="whitespace-nowrap">{p.start} – {p.end}</span>,
-            <span className="whitespace-nowrap"><StatusBadge status={p.complete ? 'Complete' : 'Partial / unverified'} /></span>,
-            money(p.charges), money(p.refunds), <strong>{money(p.total)}</strong>, money(p.pending),
-          ])} />
-        <p className="mt-4 text-sm text-muted">Coverage is inferred from export filters or observed dates. Only consecutive complete periods are compared.</p>
-      </Card>
-      <Details title="Coverage by account">
-        <DataTable headers={['Account', 'Export dates']} rows={Object.entries(data.coverage).sort().map(([account, dates]) => [
-          account, dates.slice().sort().map(range => range.join(' – ')).join(', '),
+    <Card title="Monthly spending" actions={<span className="text-sm text-muted">Total for all periods <strong className="ml-1 text-ink">{money(data.net)}</strong></span>}>
+      {active && (
+        <Suspense fallback={<div className="h-56" />}>
+          <SpendingChart periods={data.periods} />
+        </Suspense>
+      )}
+      <DataTable sticky headers={['Period', 'Dates', 'Coverage', 'Purchases', 'Refunds', 'Net spending', 'Pending excluded']}
+        numeric={[3, 4, 5, 6]} rows={periods.map(([month, p]) => [
+          <span className="whitespace-nowrap">{month}</span>,
+          <span className="whitespace-nowrap">{p.start} – {p.end}</span>,
+          <span className="whitespace-nowrap"><StatusBadge status={p.complete ? 'Complete' : 'Partial / unverified'} /></span>,
+          money(p.charges), money(p.refunds), <strong>{money(p.total)}</strong>, money(p.pending),
         ])} />
-      </Details>
-      <Details title="Excluded movements">
-        <DataTable headers={['Period', 'Excluded movement', 'Signed amount']} numeric={[2]}
-          rows={periods.flatMap(([month, p]) => Object.entries(p.excluded).map(([kind, amount]) => [month, kind, money(amount)]))} />
-      </Details>
-    </>
+      <p className="mt-4 text-sm text-muted">Coverage is inferred from export filters or observed dates. Only consecutive complete periods are compared.</p>
+    </Card>
   )
 }
 
@@ -175,16 +164,35 @@ export function Actuals({ data }: ReportProps) {
 
 export function Review({ data }: ReportProps) {
   return (
-    <Card title="Needs review" actions={
-      <div className="flex flex-wrap gap-4 text-sm">
-        <a href="/review.csv" download className="flex items-center gap-2"><Download size={16} aria-hidden />Review CSV</a>
-        <a href="/ledger.csv" download className="flex items-center gap-2"><Download size={16} aria-hidden />Full ledger CSV</a>
-      </div>
-    }>
-      <DataTable headers={['Date', 'Merchant', 'Amount', 'Reason']} numeric={[2]}
-        rows={data.review.slice().reverse().map(item => [
-          <span className="whitespace-nowrap">{item.date}</span>, item.description, money(item.amount), item.review_reason,
+    <>
+      <Card title="Needs review" actions={
+        <div className="flex flex-wrap gap-4 text-sm">
+          <a href="/review.csv" download className="flex items-center gap-2"><Download size={16} aria-hidden />Review CSV</a>
+          <a href="/ledger.csv" download className="flex items-center gap-2"><Download size={16} aria-hidden />Full ledger CSV</a>
+        </div>
+      }>
+        <p className="mb-3 text-sm leading-relaxed text-muted">These transactions need a second look. Check the Reason column for possible duplicates, unclear categories or charges from cancelled subscriptions.</p>
+        <DataTable headers={['Date', 'Merchant', 'Amount', 'Reason']} numeric={[2]}
+          rows={data.review.slice().reverse().map(item => [
+            <span className="whitespace-nowrap">{item.date}</span>, item.description, money(item.amount), item.review_reason,
+          ])} />
+      </Card>
+      <h2 className="pt-2 text-lg font-semibold tracking-tight">Data Quality &amp; Reconciliation</h2>
+      <Details
+        title="Coverage by account"
+        description="See which dates your imports cover for each account. If a file has no date range, we use its first and last transactions, so a gap may simply mean there was no activity."
+      >
+        <DataTable headers={['Account', 'Export ranges or observed dates']} rows={Object.entries(data.coverage).sort().map(([account, dates]) => [
+          account, dates.slice().sort().map(range => range.join(' – ')).join(', '),
         ])} />
-    </Card>
+      </Details>
+      <Details
+        title="Excluded movements"
+        description="These totals show what we left out of net spending each period, including income, rewards and transfers. We exclude credit card payments so each purchase counts only once."
+      >
+        <DataTable headers={['Period', 'Excluded movement', 'Signed amount']} numeric={[2]}
+          rows={Object.entries(data.periods).flatMap(([month, p]) => Object.entries(p.excluded).map(([kind, amount]) => [month, kind, money(amount)]))} />
+      </Details>
+    </>
   )
 }

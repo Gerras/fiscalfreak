@@ -65,7 +65,8 @@ class PortableTests(unittest.TestCase):
     def test_restore_preserves_db_and_unprocessed_imports(self):
         archive.restore(self.file, password=self.password)
         self.assertEqual(self.destination.read_bytes(), self.profile.read_bytes())
-        self.assertTrue((self.target / "reports" / "dashboard.html").is_file())
+        self.assertTrue((self.target / "reports" / "ledger.csv").is_file())
+        self.assertFalse((self.target / "reports" / "dashboard.html").exists())
         self.assertEqual((self.target / "imports" / "pending.csv").read_bytes(), b"not yet ready to import")
         with finance_db.session() as db:
             self.assertEqual(finance_db.read_savings(db)["plan"]["accounts"][0]["amount"], 123)

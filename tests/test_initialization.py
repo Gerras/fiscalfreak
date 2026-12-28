@@ -42,24 +42,39 @@ class InitializationTests(unittest.TestCase):
         self.cli("reports")
         self.assertEqual(self.db.read_bytes(), original)
 
+    def test_version_one_upgrade_preserves_ledger(self):
+        self.cli("seed-demo")
+        with closing(finance_db.connect(self.db)) as db, db:
+            db.execute("DROP TABLE report_options")
+            db.execute("PRAGMA user_version = 1")
+            before = finance_db.read_ledger(db, with_sources=True)
+        self.cli("upgrade")
+        self.cli("upgrade")
+        with closing(finance_db.connect(self.db, "ro")) as db:
+            self.assertEqual(finance_db.read_report_options(db), finance_db.ReportOptions())
+            self.assertEqual(finance_db.read_ledger(db, with_sources=True), before)
+        self.assertEqual(len(list((self.data / "backups").glob("*.db"))), 1)
+
     def test_upgrade_rolls_back_and_keeps_snapshot(self):
         self.cli("init")
         self.enterContext(patch.object(finance_db, "DB", self.db))
         self.enterContext(patch.object(finance_db, "DATA_DIR", self.data))
-        self.enterContext(patch.object(finance_db, "VERSION", 2))
+        current = finance_db.VERSION
+        target = current + 1
+        self.enterContext(patch.object(finance_db, "VERSION", target))
 
         def bad_step(db):
             db.execute("CREATE TABLE example (id INTEGER)")
             raise ValueError("Failed migration")
 
-        with patch.object(finance_db, "MIGRATIONS", {2: bad_step}):
+        with patch.object(finance_db, "MIGRATIONS", {target: bad_step}):
             with self.assertRaisesRegex(ValueError, "Failed migration"):
                 finance_db.upgrade()
         with closing(finance_db.connect(self.db, "ro")) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], current)
             self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name='example'").fetchone())
         self.assertEqual(len(list((self.data / "backups").glob("*.db"))), 1)
-        with patch.object(finance_db, "MIGRATIONS", {2: lambda db: db.execute("CREATE TABLE example (id INTEGER)")}):
-            self.assertEqual(finance_db.upgrade(), 2)
-            self.assertEqual(finance_db.upgrade(), 2)
+        with patch.object(finance_db, "MIGRATIONS", {target: lambda db: db.execute("CREATE TABLE example (id INTEGER)")}):
+            self.assertEqual(finance_db.upgrade(), target)
+            self.assertEqual(finance_db.upgrade(), target)
         self.assertEqual(len(list((self.data / "backups").glob("*.db"))), 2)

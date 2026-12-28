@@ -53,7 +53,7 @@ The portable backup contains a consistent SQLite copy, the active household prof
 | `data/finance.db` | Ledger, imported rows, coverage, account balances, statements, rules, payment confirmations, Monthly history and overrides, savings |
 | `data/imports/` | Original CSVs, converted CSVs, staged input and statement PDFs |
 | `data/config/` | Private legacy JSON inputs and exported edits |
-| `data/reports/` | Regenerated HTML, JSON and CSV reports |
+| `data/reports/` | Generated CSV and JSON exports for local inspection |
 
 For a new household, copy the example profile to the local filename and edit only the local copy. Leave both Sheets IDs empty to omit the link. The planner currently supports nine ordered bills. Preserve the order and stable account IDs once records exist. Billing defaults include which bills count by the 15th, in monthly history and in rollover. Review card mappings before importing. Settings are read when Python starts.
 
@@ -68,11 +68,13 @@ Use the virtual environment's Python for all commands. On Windows use `.\.venv\S
 1. Keep originals. Place direct card or canonical exports in `data/imports/`, supported bank and card exports for conversion in `data/imports/new-accounts/`, and PDF statements in `data/imports/statements/`.
 2. For a linked Monthly sheet, refresh its read-only snapshot through the authorized intake workflow in [AGENTS.md](AGENTS.md). Google Sheets access is separate from the app. A restore retains the latest imported snapshot.
 3. Run `python -B convert_exports.py` for staged exports and `python -B analyze.py`. Reload the dashboard. Use **Save on PC** for changes in Monthly and Savings. A conflict means another tab has saved a newer revision.
-4. Check coverage, flagged entries, `data/reports/review.csv` and `data/reports/ledger.csv`. `data/reports/dashboard.html` is also a standalone offline snapshot. Monthly and Savings in the live app read SQLite. The six reporting tabs use the last analysis.
+4. Open [Review](http://127.0.0.1:8765/#review) to check flagged transactions, coverage by account and excluded movements. You can download the review queue and full ledger as CSV files.
 
-To edit rules, export a new working file using `python -B finance_db.py export merchants data/config/merchants-edit.json`. Keep its revision sidecar, edit the JSON, then run `python -B finance_db.py import merchants data/config/merchants-edit.json`. Substitute `recurring` for subscription changes. Use a new filename each time. Regenerate reports after changes.
+React is the only dashboard. FastAPI reads all eight tabs and both CSV downloads directly from SQLite. The app works without a `data/reports/` directory. The old standalone HTML snapshot is retired. Any previously generated copies contain private data and will no longer update.
 
-To rebuild the reports from SQLite while leaving pending imports untouched, run `python -B finance_db.py reports`.
+To edit rules, export a new working file using `python -B finance_db.py export merchants data/config/merchants-edit.json`. Keep its revision sidecar, edit the JSON, then run `python -B finance_db.py import merchants data/config/merchants-edit.json`. Substitute `recurring` for subscription changes. Use a new filename each time. Run `python -B analyze.py` to apply merchant rules to existing transactions. Recurring changes appear when you reload the dashboard.
+
+Run `python -B finance_db.py reports` to export `summary.json`, `ledger.csv` and `review.csv` from SQLite using the current selection. This leaves pending imports untouched.
 
 The analyzer merges overlapping files using the maximum multiplicity of matching transactions in each file. Keep distinct stable account IDs even where card endings match. Review ambiguous duplicates, transfers and cash withdrawals. Net spending includes purchases less merchant refunds and excludes confirmed transfers and card payments. Pending items are excluded by default.
 
@@ -88,11 +90,15 @@ date,account,merchant,amount,status,kind
 
 Amounts are in CAD with positive expenses and negative credits. Use ISO dates, posted or pending status and expense, refund, income, transfer, reward, review or a blank kind. Optional coverage_start and coverage_end columns give inclusive file coverage. Keep raw files for conversion out of the top-level imports folder. Unrecognized formats require a validated adapter.
 
-Options include `--start YYYY-MM-DD --end YYYY-MM-DD`, `--cycle-day 17`, `--include-pending` and `--as-of YYYY-MM-DD`. Cycle periods use transaction dates and are approximate. Coverage without explicit export dates is inferred from observed dates. Only compare complete periods or matched elapsed periods.
+Options include `--start YYYY-MM-DD --end YYYY-MM-DD`, `--cycle-day 17`, `--include-pending` and `--as-of YYYY-MM-DD`. When you use the default input and output folders, SQLite remembers these options for the spending tabs and downloads. Run `python -B analyze.py` without filters to reset them. The forecast uses today unless you specify `--as-of`.
+
+Cycle periods use transaction dates and are approximate. Coverage without explicit export dates is inferred from observed dates. Only compare complete periods or matched elapsed periods.
 
 ## Maintenance and development
 
-Run `python -B finance_db.py upgrade` after a schema change. The legacy `migrate` command is for importing old JSON inputs from `data/config/` and original exports into a missing database. Never run the legacy migration to initialize a new empty household. Use `init` for that purpose. Use the restore script for encrypted archives.
+To upgrade an existing installation, stop the server, run `.\scripts\setup.ps1` and restart with `.\scripts\start.ps1`. Setup rebuilds the app and runs `python -B finance_db.py upgrade`. The upgrade takes a database backup before adding report options in schema version 2. Existing databases start with all dates, calendar months and posted transactions.
+
+The legacy `migrate` command is for importing old JSON inputs from `data/config/` and original exports into a missing database. Never run the legacy migration to initialize a new empty household. Use `init` for that purpose. Use the restore script for encrypted archives.
 
 FastAPI serves the React and Tailwind dashboard on the loopback interface. The API uses integer CAD cents. See [the local API documentation](http://127.0.0.1:8765/docs) and [OpenAPI specification](http://127.0.0.1:8765/openapi.json). Interactive PUT requests save to the local database. Update `backend/schemas.py` and `backend/main.py`, keep operation IDs stable, then regenerate the client.
 

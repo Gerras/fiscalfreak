@@ -15,9 +15,9 @@ const tabs = [
   ['groceries', 'Groceries'],
   ['budget', 'Recurring budget'],
   ['actuals', 'Actuals vs budget'],
-  ['review', 'Review'],
   ['monthly', 'Monthly'],
   ['savings', 'Savings & Investments'],
+  ['review', 'Review'],
 ] as const
 
 function currentTab() {
@@ -87,9 +87,9 @@ function DashboardView({ data }: { data: Dashboard }) {
     groceries: <Groceries data={data} />,
     budget: <Recurring forecast={data.forecast} />,
     actuals: <Actuals data={data} />,
-    review: <Review data={data} />,
     monthly: <Monthly />,
     savings: <Savings />,
+    review: <Review data={data} />,
   }
 
   return (
@@ -142,7 +142,7 @@ export function App() {
       </header>
       {data ? <DashboardView data={data} /> : isPending
         ? <p role="status">Loading dashboard…</p>
-        : <Alert>Dashboard unavailable. Run python analyze.py and reload the page.</Alert>}
+        : <Alert>Dashboard unavailable. Check the local database and run setup if you recently updated FiscalFreak.</Alert>}
     </main>
   )
 }
