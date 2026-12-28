@@ -17,9 +17,15 @@ The dashboard uses Canadian dollars. Try the fictional demo in a separate checko
 
 Select a bar or a month in Overview to open Spending for that period. You can also use the month selector or arrows in Spending. The dates shown follow the same calendar or billing cycle as Overview.
 
-Select a day, category or merchant to narrow the transaction table. Combine those filters with an account or a search for a merchant or statement description. The table shows the matching count and net total. The cards and charts always describe the full selected period. Clear filters to see every purchase and refund for that period again.
+Select a day, category or merchant to narrow the transaction table. Combine those filters with an account or a search for a merchant or statement description. The category and merchant lists narrow each other. Selecting a day clears incompatible choices. Remove individual filters above the table or use **Clear filters**. The count and net total include every match across pages. The cards and daily chart describe the full selected period.
 
-The URL keeps the month, day and category. Account, merchant and search filters stay out of the URL and browser storage. Opening Spending without a month restores the last month selected in that browser, or the latest available period on a first visit.
+The address bar keeps the month, day and category. Account, merchant and search filters are sent only to the local API and stay out of bookmarks and browser storage. Opening Spending without a month restores the last month selected in that browser, or the latest available period on a first visit.
+
+### Working with tables
+
+Select a column heading to sort the full result. **Columns** lets you hide fields or restore them. Tables start with 25 rows per page. Choose 10, 25, 50 or 100 rows when available. The browser remembers the size and hidden columns separately for each table. Bookmarks retain the page and sort order. Changing a filter or sort starts on page one.
+
+Spending transactions and Needs review load one page at a time. Use **Print all rows** on a multi-page result to prepare every matching row before the print dialog opens. The browser's normal print command includes the current page of these tables. Review CSV and Full ledger CSV still include the entire report range. Smaller reports page locally. The Monthly bill and settings editors keep all bills in their original order.
 
 ## First install on Windows
 
@@ -110,7 +116,17 @@ The legacy `migrate` command is for importing old JSON inputs from `data/config/
 
 FastAPI serves the React and Tailwind dashboard on the loopback interface. The API uses integer CAD cents. See [the local API documentation](http://127.0.0.1:8765/docs) and [OpenAPI specification](http://127.0.0.1:8765/openapi.json). Interactive PUT requests save to the local database. Update `backend/schemas.py` and `backend/main.py`, keep operation IDs stable, then regenerate the client.
 
-`GET /api/spending?period=YYYY-MM` accepts a period key from `GET /api/dashboard`. It returns the transactions counted in that period's net spending, including refunds as negative amounts. It respects the saved date range and pending policy. Valid periods with no spending return an empty list.
+Reports use TanStack Table v9 and TanStack Query. The generated client reads the following local endpoints.
+
+| Endpoint | Contents |
+|---|---|
+| `GET /api/dashboard` | Periods, forecasts, coverage and review count. Read flagged rows from `/api/review`. |
+| `GET /api/spending/summary` | Full-period daily totals, largest purchase, accounts and linked filter choices |
+| `GET /api/spending/transactions` | One sorted page of purchases and refunds, plus `filtered_net_cents` across every match |
+| `GET /api/review` | One sorted page of flags using the same review rules as the CSV |
+| `GET /api/spending` | Original full-period transaction response for existing clients |
+
+Spending requests require a `period=YYYY-MM` key from the dashboard. Summary and transaction requests accept `day`, `category`, `merchant`, `account` and `search`. They respect the saved date range, cycle and pending policy. The two paged endpoints accept `page` (one-based), `page_size` (1–100), `sort_by` and `sort_direction` (`asc` or `desc`). Responses contain `items`, `page`, `page_size`, `total_count` and `total_pages`. Out-of-range pages fall back to the last available page, or page one with zero total pages for an empty result.
 
 | Command inside `frontend/` | Purpose |
 | --- | --- |

@@ -1,15 +1,16 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ArrowLeftRight, CalendarDays, CircleDollarSign, ShoppingBag } from 'lucide-react'
-import type { Dashboard, SpendingTransaction } from '../api/generated'
-import { getSpendingOptions } from '../api/generated/@tanstack/react-query.gen'
+import type { Dashboard, SpendingSummary as Summary } from '../api/generated'
+import { getSpendingSummaryOptions, getTransactionsOptions } from '../api/generated/@tanstack/react-query.gen'
 import { MonthPicker } from '../components/MonthPicker'
 import { RankedBarList } from '../components/RankedBarList'
 import { ActiveFilters, TransactionFilters } from '../components/TransactionFilters'
-import { TransactionTable } from '../components/TransactionTable'
+import { useReturnedPage, useServerTable } from '../components/table/useServerTable'
+import { TransactionTable, transactionColumns } from '../components/TransactionTable'
 import { Alert, Card, StatCard, StatGrid, StatusBadge } from '../components/ui'
 import { localMonth, money, monthLabel } from '../utils'
-import { breakdownAmounts, dailyAmounts, filterTransactions, largestPurchase, selectDay, spendingStats, type TransactionFilter } from './spendingMetrics'
+import { dailyAmounts, selectDay, spendingStats, type TransactionFilter } from './spendingMetrics'
 import { useUrlFilters } from './useUrlFilters'
 
 const AmountBarChart = lazy(() => import('../components/AmountBarChart'))
@@ -20,12 +21,12 @@ export function useSpending(data: Dashboard, active: boolean) {
   const month = params?.get('month') ?? ''
   const period = data.periods[month]
   const report = useQuery({
-    ...getSpendingOptions({ query: { period: month } }),
+    ...getSpendingSummaryOptions({ query: { period: month } }),
     enabled: active && !!period,
   })
-  const transactions = report.data?.transactions
-  const days = useMemo(() => period ? dailyAmounts(period, transactions ?? []) : [], [period, transactions])
-  return { months, month, period, transactions, days, params, change, cycle: !!data.cycle_day, isPending: report.isPending }
+  const summary = report.data
+  const days = useMemo(() => period ? dailyAmounts(period, summary?.daily ?? {}) : [], [period, summary])
+  return { months, month, period, summary, days, params, change, cycle: !!data.cycle_day, isPending: report.isPending }
 }
 
 type SpendingState = ReturnType<typeof useSpending>
@@ -47,11 +48,11 @@ function useToday() {
 }
 
 export function SpendingSummary({ periods, state }: { periods: Dashboard['periods']; state: SpendingState }) {
-  const { month, period, transactions, days, cycle } = state
+  const { month, period, summary, days, cycle } = state
   const today = useToday()
   if (!period) return null
-  const largest = largestPurchase(transactions ?? [])
-  const { average, count, open, comparison } = spendingStats(periods, month, today, days, !!transactions)
+  const largest = summary?.largest
+  const { average, count, open, comparison } = spendingStats(periods, month, today, days, !!summary)
   const unit = cycle ? 'cycle' : 'month'
   const averageDetail = `${count} ${count === 1 ? 'day' : 'days'}${open ? ' through today' : ''}`
   const comparisonDetail = comparison
@@ -65,7 +66,7 @@ export function SpendingSummary({ periods, state }: { periods: Dashboard['period
         value={money(average)}
         detail={average == null ? 'Awaiting spending data' : averageDetail + (period.complete ? '' : ' · Partial coverage')} />
       <StatCard title="Largest purchase" icon={ShoppingBag}
-        value={money(largest?.amount)} detail={largest ? largest.merchant : transactions ? 'No purchases' : '—'} />
+        value={money(largest?.amount)} detail={largest ? largest.merchant : summary ? 'No purchases' : '—'} />
       <StatCard title="Change vs previous" icon={ArrowLeftRight}
         value={money(comparison?.cents)} detail={comparisonDetail} />
     </StatGrid>
@@ -73,7 +74,7 @@ export function SpendingSummary({ periods, state }: { periods: Dashboard['period
 }
 
 export function Spending({ state }: { state: SpendingState }) {
-  const { months, month, period, transactions, params, change, isPending } = state
+  const { months, month, period, summary, params, change, isPending } = state
   if (!months.length) return <Card title="Spending">No reporting periods available.</Card>
   if (!period || !params) return <p role="status">Loading spending…</p>
   return (
@@ -87,17 +88,17 @@ export function Spending({ state }: { state: SpendingState }) {
         </div>
       </div>
       {!period.complete && <Alert>Coverage is partial or unverified. Totals, daily averages and comparisons use recorded transactions only.</Alert>}
-      {isPending ? <p role="status">Loading spending…</p> : transactions ? (
-        <SpendingReport key={month} period={period} transactions={transactions}
+      {isPending ? <p role="status">Loading spending…</p> : summary ? (
+        <SpendingReport key={month} period={period} summary={summary}
           days={state.days} params={params} change={change} />
       ) : <Alert>Spending could not be loaded. Choose another month or refresh to try again.</Alert>}
     </>
   )
 }
 
-function SpendingReport({ period, transactions, params, change, days }: {
+function SpendingReport({ period, summary, params, change, days }: {
   period: Dashboard['periods'][string]
-  transactions: SpendingTransaction[]
+  summary: Summary
   days: SpendingState['days']
 } & ReturnType<typeof useUrlFilters>) {
   const [privateFilters, setPrivateFilters] = useState({ merchant: '', account: '', search: '' })
@@ -112,21 +113,56 @@ function SpendingReport({ period, transactions, params, change, days }: {
   }, [day, category, validDay, validCategory, change])
 
   const filters = { ...privateFilters, day: validDay ? day : '', category: validCategory ? category : '' }
-  const filtered = filterTransactions(transactions, filters)
-  const categories = breakdownAmounts(transactions, filters, 'category')
-  const merchants = breakdownAmounts(transactions, filters, 'merchant')
-  const total = filtered.reduce((sum, row) => sum + row.amount, 0)
+  const [search, setSearch] = useState('')
+  useEffect(() => {
+    if (!filters.search) return setSearch('')
+    const timeout = window.setTimeout(() => setSearch(filters.search), 180)
+    return () => window.clearTimeout(timeout)
+  }, [filters.search])
+  const searching = filters.search !== search
+  const selection = { period: summary.period, ...filters, search }
+  const narrowed = Object.values(filters).some(Boolean)
+  const breakdown = useQuery({
+    ...getSpendingSummaryOptions({ query: selection }),
+    enabled: narrowed && !searching,
+    placeholderData: keepPreviousData,
+  })
+  const updatingChoices = narrowed && (searching || breakdown.isPlaceholderData || breakdown.isPending)
+  const choices = narrowed ? breakdown.data ?? summary : summary
+  const { categories, merchants } = choices
+  const { state, query } = useServerTable('transactions', transactionColumns)
+  const transactionQuery = { ...selection, ...query }
+  const result = useQuery({
+    ...getTransactionsOptions({ query: transactionQuery }),
+    enabled: !searching,
+    placeholderData: keepPreviousData,
+  })
+  const page = result.data
+  const pending = searching || result.isPlaceholderData || result.isPending
+  useReturnedPage(state, pending ? undefined : page?.page)
 
-  function filter(key: keyof TransactionFilter, value: string) {
-    if (key === 'day') {
-      const { day, category, merchant } = selectDay(transactions, filters, value)
+  // Wait for the current selection's day matches if the user clicked during a request.
+  const [queuedDay, setQueuedDay] = useState('')
+  useEffect(() => {
+    if (queuedDay && !updatingChoices) {
+      const { day, category, merchant } = selectDay(choices.day_matches[queuedDay], filters, queuedDay)
       change({ day, category })
       setPrivateFilters(current => ({ ...current, merchant }))
-    } else if (key === 'category') change({ category: value })
+      setQueuedDay('')
+    }
+  }, [queuedDay, updatingChoices, choices, filters, change])
+
+  function filter(key: keyof TransactionFilter, value: string) {
+    state.setPage(1)
+    if (key === 'day' && value) return setQueuedDay(value)
+    setQueuedDay('')
+    if (key === 'day' || key === 'category') change({ [key]: value })
     else setPrivateFilters(current => ({ ...current, [key]: value }))
   }
 
   function clear() {
+    state.setPage(1)
+    setQueuedDay('')
     setPrivateFilters({ merchant: '', account: '', search: '' })
     change({ day: '', category: '' })
   }
@@ -139,7 +175,8 @@ function SpendingReport({ period, transactions, params, change, days }: {
             selected={filters.day} select={key => filter('day', key === filters.day ? '' : key)} />
         </Suspense>
       </Card>
-      <div className="grid gap-4 lg:grid-cols-2">
+      {narrowed && breakdown.isError && <Alert>Unable to update filter choices. <button className="underline" onClick={() => breakdown.refetch()}>Retry</button></Alert>}
+      <div className="grid gap-4 lg:grid-cols-2" aria-busy={updatingChoices} inert={updatingChoices}>
         <Card title="Spending by category">
           <RankedBarList amounts={categories} selected={filters.category} select={name => filter('category', name)} />
         </Card>
@@ -149,14 +186,18 @@ function SpendingReport({ period, transactions, params, change, days }: {
       </div>
       <Card title="Transactions" actions={
         <span role="status" className="text-sm text-muted">
-          {filtered.length} of {transactions.length} transactions · Net <strong className="text-ink">{money(total)}</strong>
+          {pending ? 'Updating…' : page && <>{page.total_count} of {summary.transaction_count} transactions · Net <strong className="text-ink">{money(page.filtered_net_cents)}</strong></>}
         </span>
       }>
-        <TransactionFilters rows={transactions} categories={Object.keys(categories)} merchants={Object.keys(merchants)}
+        <TransactionFilters accounts={summary.accounts} days={Object.keys(summary.daily)}
+          categories={Object.keys(categories)} merchants={Object.keys(merchants)}
           filters={filters} change={filter} clear={clear} />
         <ActiveFilters filters={filters} change={filter} />
-        {filtered.length ? <TransactionTable transactions={filtered} /> : (
-          <p className="py-4 text-sm text-muted">{transactions.length ? 'No matching transactions. Clear filters to see all transactions.' : 'No spending this period.'}</p>
+        {result.isError ? (
+          <Alert>Unable to load transactions. <button className="underline" onClick={() => result.refetch()}>Retry</button></Alert>
+        ) : (
+          <TransactionTable page={page} state={state} pending={pending} query={transactionQuery}
+            empty={summary.transaction_count ? 'No matching transactions. Clear filters to see all transactions.' : 'No spending this period.'} />
         )}
       </Card>
     </>

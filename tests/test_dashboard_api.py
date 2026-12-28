@@ -95,12 +95,20 @@ class DashboardAPI(unittest.IsolatedAsyncioTestCase):
         outside = await self.client.get("/api/spending?period=2026-01")
         self.assertEqual(outside.json()["transactions"], [])
         self.assertEqual(data["review_count"], 1)
-        self.assertIn("Repeat one-time purchase", data["review"][0]["review_reason"])
+        self.assertNotIn("review", data)
+        queue = (await self.client.get("/api/review")).json()
+        self.assertEqual(queue["total_count"], data["review_count"])
+        self.assertIn("Repeat one-time purchase", queue["items"][0]["review_reason"])
+        page = (await self.client.get("/api/spending/transactions?period=2026-02&page_size=1")).json()
+        self.assertEqual((page["filtered_net_cents"], page["total_count"]), (420, 3))
+        totals = (await self.client.get("/api/spending/summary?period=2026-02")).json()
+        self.assertEqual(totals["largest"]["status"], "pending")
+        self.assertEqual(sum(totals["daily"].values()), 420)
         self.assertEqual(response.headers["cache-control"], "no-store")
         review = await self.client.get("/review.csv")
         self.assertIn("attachment", review.headers["content-disposition"])
         flagged = list(csv.DictReader(review.text.splitlines()))
-        self.assertEqual([row["id"] for row in flagged], [data["review"][0]["id"]])
+        self.assertEqual([row["id"] for row in flagged], [queue["items"][0]["id"]])
         self.assertEqual(flagged[0]["sources"], "input.csv")
         ledger = await self.client.get("/ledger.csv")
         exported = list(csv.DictReader(ledger.text.splitlines()))
@@ -160,7 +168,67 @@ class DashboardAPI(unittest.IsolatedAsyncioTestCase):
                     "merchant": "Sample Cafe", "description": "cafe", "amount": 425,
                     "category": "Dining", "kind": "expense", "status": "posted",
                 })
+        url = "/api/spending/transactions?period=2026-01&page_size=1&sort_by=amount&sort_direction=asc"
+        pages = [(await self.client.get(url + f"&page={n}")).json() for n in (1, 2, 3)]
+        self.assertEqual([p["items"][0]["amount"] for p in pages], [-1150, 425, 425])
+        self.assertEqual(len({p["items"][0]["id"] for p in pages}), 3)
+        for page in pages:
+            self.assertEqual((page["total_count"], page["total_pages"], page["filtered_net_cents"]), (3, 3, -300))
+        self.assertEqual((await self.client.get(url + "&page=99")).json(), pages[-1])
+        queue = (await self.client.get("/api/review?page_size=1&sort_by=amount&sort_direction=asc")).json()
+        self.assertEqual(queue["items"][0]["amount"], -1150)
+        self.assertEqual(queue["total_count"], len(list(csv.DictReader(
+            (await self.client.get("/review.csv")).text.splitlines()))))
         self.assertEqual(before, finance_db.DB.read_bytes())
+
+    async def test_filter_totals_and_options_do_not_depend_on_page(self):
+        with finance_db.session(write=True) as db:
+            db.execute("INSERT INTO accounts VALUES ('card')")
+            db.execute("INSERT INTO accounts VALUES ('cash')")
+            db.executemany(
+                """INSERT INTO transactions
+                (id, account, date, description, amount_cents, status, kind, merchant, category)
+                VALUES (?, ?, ?, ?, ?, 'posted', ?, ?, ?)""", [
+                    ('a', 'card', '2026-01-04', 'CAFE #334', 425, 'expense', 'Café', 'Dining'),
+                    ('b', 'card', '2026-01-04', 'CAFE #334', -425, 'refund', 'Café', 'Dining'),
+                    ('c', 'card', '2026-01-04', 'Market %', 300, 'expense', 'Shop', 'Dining'),
+                    ('d', 'card', '2026-01-05', 'Market', 1000, 'expense', 'Shop', 'Groceries'),
+                    ('e', 'cash', '2026-01-05', 'food', 250, 'expense', 'Cafe 2', 'Dining'),
+                ])
+        base = "/api/spending/"
+        params = dict(period="2026-01", category="Dining", merchant="Shop")
+        info = (await self.client.get(base + "summary", params=params)).json()
+        self.assertEqual(info["daily"], {"2026-01-04": 300, "2026-01-05": 1250})
+        self.assertEqual(info["largest"]["id"], "d")
+        self.assertEqual(info["categories"], {"Dining": 300, "Groceries": 1000})
+        self.assertEqual(info["merchants"], {"Café": 0, "Shop": 300, "Cafe 2": 250})
+        self.assertEqual(info["day_matches"]["2026-01-05"], dict(category=True, merchant=True, both=False))
+        self.assertTrue(info["day_matches"]["2026-01-04"]["both"])
+        params.update(account="card", day="2026-01-04", merchant="Café")
+        for term in [" #334 ", "CAFÉ"]:
+            query = dict(params, search=term, page_size=1)
+            page = (await self.client.get(base + "transactions", params=query)).json()
+            self.assertEqual((page["total_count"], page["filtered_net_cents"]), (2, 0))
+            self.assertEqual(len(page["items"]), 1)
+        for field, value in [("account", "cash"), ("merchant", "Cafe 2"), ("day", "2026-01-05"),
+                             ("search", "%"), ("category", "Groceries")]:
+            result = (await self.client.get(base + "transactions", params={**params, field: value})).json()
+            self.assertEqual((result["items"], result["total_count"], result["filtered_net_cents"]), ([], 0, 0))
+        params.update(account="card", merchant="", search="%", day="")
+        narrowed = (await self.client.get(base + "summary", params=params)).json()
+        self.assertEqual(narrowed["merchants"], {"Shop": 300})
+        self.assertEqual(narrowed["transaction_count"], 5)
+        self.assertEqual(narrowed["accounts"], ["card", "cash"])
+
+    async def test_table_inputs_and_empty_pages(self):
+        for url in ["/api/spending/transactions?period=2026-02&", "/api/review?"]:
+            for bad in ["page=0", "page_size=101", "sort_direction=invalid", "sort_by=unknown"]:
+                self.assertEqual((await self.client.get(url + bad)).status_code, 422, bad)
+            empty = (await self.client.get(url + "page=8")).json()
+            self.assertEqual((empty["items"], empty["page"], empty["total_pages"]), ([], 1, 0))
+        summary = (await self.client.get("/api/spending/summary?period=2026-02")).json()
+        self.assertIsNone(summary["largest"])
+        self.assertEqual(summary["daily"], {})
 
     async def test_spending_validates_period_and_handles_empty_month(self):
         for suffix in ("", "?period=2026-00", "?period=2026-13", "?period=2026-2", "?period=2026-01-01"):
@@ -173,7 +241,8 @@ class DashboardAPI(unittest.IsolatedAsyncioTestCase):
         response = await self.client.get("/api/dashboard")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["net"], 0)
-        self.assertEqual(response.json()["review"], [])
+        self.assertNotIn("review", response.json())
+        self.assertEqual((await self.client.get("/api/review")).json()["items"], [])
         self.assertEqual((await self.client.get("/snapshot.html")).status_code, 404)
         self.assertEqual((await self.client.get("/review.csv")).text.count("\n"), 1)
 

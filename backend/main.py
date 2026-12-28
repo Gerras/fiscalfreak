@@ -12,9 +12,11 @@ import finance_db
 from analyze import cents, csv_text, read_report, read_spending
 from monthly import planner_snapshot
 from .local_docs import install_docs
+from .table_queries import review_page, spending_summary, transaction_page
 from .schemas import (
     ApiError, Dashboard, MonthlyData, MonthlyPlan, MonthlyUpdate, Revision, SavingsData,
-    SpendingReport, SpendingTransaction,
+    ReviewPage, ReviewQuery, SpendingFilters, SpendingReport, SpendingSummary, SpendingTransaction,
+    TransactionPage, TransactionQuery,
 )
 
 DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
@@ -81,14 +83,10 @@ WRITE_ERRORS = {
 def dashboard() -> Dashboard:
     """Read the selected report range, including estimated cycles and pending policy."""
     with finance_db.session() as db:
-        report, review, _ = read_report(db)
+        report, _, _ = read_report(db)
     for item in report["forecast"]["items"]:
         # Rule exports use dollars. All API monetary values are integer cents.
         item["amount"] = cents(item["amount"])
-    report["review"] = [
-        {key: row[key] for key in ("id", "date", "description", "amount", "review_reason")}
-        for row in review
-    ]
     return Dashboard.model_validate(report)
 
 
@@ -101,6 +99,27 @@ def spending(period: str = Query(pattern=r"^[1-9][0-9]{3}-(0[1-9]|1[0-2])$")) ->
         SpendingTransaction(**{key: row[key] for key in SpendingTransaction.model_fields})
         for row in rows
     ])
+
+
+@app.get("/api/spending/transactions", operation_id="getTransactions", responses=READ_ERRORS)
+def transactions(query: TransactionQuery = Query()) -> TransactionPage:
+    """Page through matching purchases and refunds. The net covers all matching rows."""
+    with finance_db.session() as db:
+        return transaction_page(db, query)
+
+
+@app.get("/api/spending/summary", operation_id="getSpendingSummary", responses=READ_ERRORS)
+def spending_totals(query: SpendingFilters = Query()) -> SpendingSummary:
+    """Whole-period totals and linked filter choices, independent of table pagination."""
+    with finance_db.session() as db:
+        return spending_summary(db, query)
+
+
+@app.get("/api/review", operation_id="getReview", responses=READ_ERRORS)
+def review(query: ReviewQuery = Query()) -> ReviewPage:
+    """Page through the same flags as the full review download."""
+    with finance_db.session() as db:
+        return review_page(db, query)
 
 
 @app.get("/api/monthly", operation_id="getMonthly", responses=READ_ERRORS)
