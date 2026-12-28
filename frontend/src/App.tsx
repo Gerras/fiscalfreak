@@ -44,7 +44,11 @@ function DashboardView({ data }: { data: Dashboard }) {
   useEffect(() => {
     const change = () => select(currentTab())
     window.addEventListener('hashchange', change)
-    return () => window.removeEventListener('hashchange', change)
+    window.addEventListener('popstate', change)
+    return () => {
+      window.removeEventListener('hashchange', change)
+      window.removeEventListener('popstate', change)
+    }
   }, [])
   useEffect(() => {
     const nav = navigation.current
@@ -58,7 +62,12 @@ function DashboardView({ data }: { data: Dashboard }) {
   }, [selected])
 
   function selectTab(id: string) {
-    if (window.location.hash !== '#' + id) window.history.pushState(null, '', '#' + id)
+    if (window.location.hash !== '#' + id) {
+      const url = new URL(window.location.href)
+      if (selected === 'budget') url.searchParams.delete('status')
+      url.hash = id
+      window.history.pushState(null, '', url)
+    }
     select(currentTab())
     if (navigation.current?.getBoundingClientRect().top === 0) {
       navigation.current.scrollIntoView({ block: 'start' })
@@ -85,7 +94,7 @@ function DashboardView({ data }: { data: Dashboard }) {
     overview: <Overview data={data} active={selected === 'overview'} />,
     categories: <Categories data={data} />,
     groceries: <Groceries data={data} />,
-    budget: <Recurring forecast={data.forecast} />,
+    budget: <Recurring forecast={data.forecast} active={selected === 'budget'} />,
     actuals: <Actuals data={data} />,
     monthly: <Monthly />,
     savings: <Savings />,

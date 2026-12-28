@@ -1,8 +1,9 @@
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { Download } from 'lucide-react'
 import type { Dashboard, Forecast, RecurringItem } from '../api/generated'
 import { Card, DataTable, Details, StatusBadge, inputClass } from '../components/ui'
 import { money } from '../utils'
+import { restoreBudgetStatus, saveBudgetStatus } from './budgetStatus'
 
 type ReportProps = { data: Dashboard }
 const SpendingChart = lazy(() => import('../components/SpendingChart'))
@@ -83,9 +84,24 @@ export function Groceries({ data }: ReportProps) {
   return <Card title="Groceries by merchant"><Breakdown data={data} group="groceries" /></Card>
 }
 
-export function Recurring({ forecast }: { forecast: Forecast }) {
+export function Recurring({ forecast, active }: { forecast: Forecast; active: boolean }) {
   const [filter, setFilter] = useState('')
-  const statuses = [...new Set(forecast.items.map(item => item.status))].sort()
+  const statuses = useMemo(() => [...new Set(forecast.items.map(item => item.status))].sort(), [forecast.items])
+  useEffect(() => {
+    if (!active) return
+    const restore = () => {
+      if (window.location.hash === '#budget') setFilter(restoreBudgetStatus(statuses))
+    }
+    restore()
+    window.addEventListener('popstate', restore)
+    return () => window.removeEventListener('popstate', restore)
+  }, [active, statuses])
+
+  function changeFilter(status: string) {
+    setFilter(status)
+    saveBudgetStatus(status)
+  }
+
   const subscriptions = forecast.items.filter(item =>
     item.forecast_active && item.frequency === 'monthly' && item.category === 'Subscriptions'
   ).reduce((sum, item) => sum + item.amount, 0)
@@ -117,7 +133,7 @@ export function Recurring({ forecast }: { forecast: Forecast }) {
       <Card title="Recurring services" actions={
         <label className="flex items-center gap-2 text-sm font-medium">
           Status
-          <select className={inputClass} id="budget-status" value={filter} onChange={event => setFilter(event.target.value)}>
+          <select className={inputClass} id="budget-status" value={filter} onChange={event => changeFilter(event.target.value)}>
             <option value="">All statuses</option>
             {statuses.map(status => <option key={status} value={status}>{status[0].toUpperCase() + status.slice(1)}</option>)}
           </select>
