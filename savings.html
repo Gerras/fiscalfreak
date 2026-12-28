@@ -1,0 +1,224 @@
+<style>
+#savings {font-variant-numeric:tabular-nums}
+#savings .heading, #savings .actions, #savings .soon {
+    display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap
+}
+#savings .heading {margin:22px 0 16px}
+#savings h2 {margin:0}
+#savings button, #savings input {
+    font:inherit;border:1px solid #b4c9c2;border-radius:8px;padding:9px 10px;
+    background:white;color:inherit;min-width:0
+}
+#savings button {font-size:14px;font-weight:600;cursor:pointer;color:#146553}
+#savings button:hover {background:#e4f2eb}
+#savings button:disabled {opacity:.55;cursor:default}
+#savings button[type=submit] {background:#176857;color:white;border-color:#176857}
+#savings fieldset {border:0;margin:0;padding:0;min-width:0}
+#savings .totals {
+    display:grid;grid-template-columns:repeat(3,1fr);background:#154e42;color:white;
+    gap:20px;border:0;padding:22px 24px
+}
+#savings .totals div+div {border-left:1px solid #508375;padding-left:24px}
+#savings .totals span {color:#d3ede2;font-size:14px}
+#savings output {display:block;font-size:clamp(21px,2.5vw,30px);font-weight:650;margin-top:6px}
+#savings .negative {color:#ffd8bd}
+#savings .columns {display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+#savings .columns section {min-width:0}
+#savings .entry {
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(105px,32%) 32px;
+    align-items:center;gap:8px;margin:10px 0
+}
+#savings .entry input {width:100%}
+#savings .entry input:last-of-type {text-align:right}
+#savings .entry button {border:none;font-size:20px;padding:5px;color:#52625e}
+#savings .entry button:hover {background:#fce9e1;color:#a03312}
+#savings .soon {border:1px dashed #afc6be;background:#e8f1ed;color:#46625a}
+#savings .labels {margin:18px 0 0;font-size:13px;color:#53645f}
+#savings .labels span+span {text-align:right}
+#savings #savings-status {font-size:14px}
+@media(max-width:850px){
+    #savings .columns {grid-template-columns:minmax(0,1fr);gap:0}
+}
+@media(max-width:610px){
+    #savings .totals {grid-template-columns:1fr;gap:12px;padding:18px}
+    #savings .totals div {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}
+    #savings .totals div+div {border-left:none;padding:0}
+    #savings output {margin:0;font-size:19px}
+    #savings .columns section {padding:14px}
+    #savings .entry {gap:5px;grid-template-columns:minmax(0,1fr) 102px 28px}
+    #savings .entry input {padding:8px 5px;font-size:14px}
+}
+</style>
+<form id="savings-form">
+  <div class="heading">
+    <h2>Savings</h2>
+    <div class="actions">
+      <span id="savings-status" role="status"></span>
+      <button type="button" id="savings-undo" disabled>Undo edits</button>
+      <button type="submit" disabled>Save on PC</button>
+    </div>
+  </div>
+  <section class="totals" aria-live="polite">
+    <div><span>Total savings</span><output id="savings-total">—</output></div>
+    <div><span>Allocated</span><output id="savings-assigned">—</output></div>
+    <div><span id="unallocated-label">Total unallocated</span><output id="savings-free">—</output></div>
+  </section>
+  <fieldset disabled>
+    <div class="columns">
+      <section>
+        <h2>Savings in</h2>
+        <div class="entry labels"><span>Account</span><span>Balance</span></div>
+        <div id="accounts"></div>
+        <button type="button" data-add="accounts">+ Add account</button>
+      </section>
+      <section>
+        <h2>Allocations</h2>
+        <div class="entry labels"><span>Category</span><span>Set aside</span></div>
+        <div id="allocations"></div>
+        <button type="button" data-add="allocations">+ Add category</button>
+      </section>
+    </div>
+  </fieldset>
+</form>
+<template id="savings-row">
+  <div class="entry">
+    <input type="text" required maxlength="120">
+    <input type="number" required step="0.01" inputmode="decimal" max="10000000000">
+    <button type="button">×</button>
+  </div>
+</template>
+<section class="soon"><h2>Investments</h2><span>Coming soon</span></section>
+<script>
+(() => {
+    const byId = id => document.getElementById(id);
+    const form = byId('savings-form');
+    const fields = form.querySelector('fieldset');
+    const status = byId('savings-status');
+    const undo = byId('savings-undo');
+    const save = form.querySelector('[type=submit]');
+    const groups = ['accounts','allocations'];
+    const formatter = new Intl.NumberFormat('en-CA', {style:'currency',currency:'CAD'});
+    const online = location.protocol === 'http:';
+    let saved;
+    let dirty = false;
+
+    function addRow(group, item) {
+        const row = byId('savings-row').content.firstElementChild.cloneNode(true);
+        const [name, amount, remove] = row.children;
+        name.placeholder = group === 'accounts' ? 'Account name' : 'Category name';
+        name.setAttribute('aria-label', name.placeholder);
+        name.value = item.name;
+        amount.min = group === 'accounts' ? '-10000000000' : '0';
+        amount.value = (item.amount / 100).toFixed(2);
+        function updateLabel() {
+            const label = name.value.trim() || name.placeholder;
+            name.setCustomValidity(name.value.trim() ? '' : 'Enter a name.');
+            amount.setAttribute('aria-label', label + ' amount');
+            remove.setAttribute('aria-label', 'Remove ' + label);
+            remove.title = 'Remove ' + label;
+        }
+        name.addEventListener('input', updateLabel);
+        updateLabel();
+        remove.onclick = () => {
+            row.remove();
+            recalculate();
+        };
+        byId(group).append(row);
+        return name;
+    }
+
+    function readPlan() {
+        const plan = {};
+        for (const group of groups) {
+            plan[group] = Array.from(byId(group).children, row => {
+                const [name, amount] = row.children;
+                return {name:name.value.trim(), amount:amount.validity.valid ? Math.round(amount.valueAsNumber * 100) : null};
+            });
+        }
+        return plan;
+    }
+
+    function sum(rows) {
+        if (rows.some(row => row.amount == null)) return null;
+        return rows.reduce((total,row) => total + row.amount,0);
+    }
+
+    function recalculate() {
+        const plan = readPlan();
+        const total = sum(plan.accounts);
+        const assigned = sum(plan.allocations);
+        const free = total == null || assigned == null ? null : total - assigned;
+        const money = value => value == null ? '—' : formatter.format(value / 100);
+        byId('savings-total').textContent = money(total);
+        byId('savings-assigned').textContent = money(assigned);
+        byId('savings-free').textContent = money(free);
+        byId('savings-free').classList.toggle('negative',free < 0);
+        byId('unallocated-label').textContent = free < 0 ? 'Overallocated' : 'Total unallocated';
+        dirty = JSON.stringify(plan) !== JSON.stringify(saved.plan);
+        undo.disabled = !dirty;
+        save.disabled = !online || !dirty;
+        status.textContent = online ? (dirty ? 'Unsaved edits' : '') : 'Preview only · Open the local dashboard to save';
+    }
+
+    function render() {
+        for (const group of groups) {
+            byId(group).replaceChildren();
+            for (const item of saved.plan[group]) addRow(group,item);
+        }
+        fields.disabled = false;
+        recalculate();
+    }
+
+    form.addEventListener('input',recalculate);
+    for (const button of form.querySelectorAll('[data-add]')) {
+        button.onclick = () => {
+            addRow(button.dataset.add,{name:'',amount:0}).focus();
+            recalculate();
+        };
+    }
+    undo.onclick = render;
+    form.onsubmit = async event => {
+        event.preventDefault();
+        if (save.disabled) return;
+        const plan = readPlan();
+        fields.disabled = save.disabled = undo.disabled = true;
+        status.textContent = 'Saving…';
+        try {
+            const response = await fetch('/savings',{
+                method:'PUT',headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({revision:saved.revision,plan})
+            });
+            if (response.status === 409) throw Error('Newer changes saved in another tab. Reload before editing again.');
+            if (!response.ok) throw Error('Save failed. Check the amounts and try again.');
+            const {revision} = await response.json();
+            saved = {revision,plan};
+            render();
+            status.textContent = 'Saved on PC';
+        } catch (error) {
+            status.textContent = error.message;
+            fields.disabled = save.disabled = undo.disabled = false;
+        }
+    };
+    window.addEventListener('beforeunload',event => {
+        if (online && dirty) {
+            event.preventDefault();
+            event.returnValue = true;
+        }
+    });
+    async function load() {
+        try {
+            if (online) {
+                const response = await fetch('/savings',{cache:'no-store'});
+                if (!response.ok) throw Error();
+                saved = await response.json();
+            } else {
+                saved = SAVINGS_JSON;
+            }
+            render();
+        } catch {
+            status.textContent = 'Could not load savings. Refresh to try again.';
+        }
+    }
+    load();
+})();
+</script>

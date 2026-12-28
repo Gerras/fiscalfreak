@@ -1,0 +1,9 @@
+{
+  "ledger": {"card": "demo-card", "bank": "demo-bank"},
+  "cash": 425000,
+  "reserve": 150000,
+  "savings": {
+    "accounts": [{"name": "Example savings", "amount": 600000}],
+    "allocations": [{"name": "Travel", "amount": 180000}, {"name": "Emergency", "amount": 300000}]
+  }
+}

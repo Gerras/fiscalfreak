@@ -1,0 +1,5 @@
+[
+  {"pattern": "^example market$", "category": "Groceries", "merchant": "Example Market"},
+  {"pattern": "^sample theatre$", "category": "Entertainment", "merchant": "Sample Theatre"},
+  {"pattern": "^demo media$", "category": "Subscriptions", "merchant": "Demo Media"}
+]

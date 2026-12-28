@@ -1,0 +1,472 @@
+<style>
+#monthly {font-variant-numeric:tabular-nums}
+#monthly [hidden] {display:none}
+#monthly .toolbar, #monthly .controls, #monthly .line {
+    display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap
+}
+#monthly .toolbar {margin:22px 0 16px}
+#monthly h2 {margin:0}
+#monthly h3 {font-size:17px; margin:0 0 14px}
+#monthly small {display:block;color:#53645f;font-size:12px;font-weight:400;margin-top:4px}
+#monthly button, #monthly input:not([type=checkbox]) {
+    font:inherit;border:1px solid #b4c9c2;border-radius:7px;padding:8px 10px;background:white;color:inherit
+}
+#monthly button {font-size:14px;font-weight:600;cursor:pointer;color:#146553}
+#monthly button:hover {background:#e4f2eb}
+#monthly button:disabled {opacity:.55;cursor:default}
+#monthly #save-plan {background:#176857;color:white;border-color:#176857}
+#monthly .layout {display:grid;grid-template-columns:minmax(260px, 1fr) minmax(0,2.3fr);gap:16px;align-items:start}
+#monthly .cashbox {background:#154e42;color:white;border:0}
+#monthly .cashbox small {color:#d3ede2;font-size:14px}
+#monthly .cashbox strong {display:block;font-size:30px;margin:5px 0 18px;letter-spacing:-.6px}
+#monthly .cashbox output {font-weight:650;font-size:18px}
+#monthly .cashbox hr {border:0;border-top:1px solid #508375;margin:16px 0}
+#monthly .cashbox .shortfall {color:#ffd8bd}
+#monthly .balance {display:block;margin-bottom:18px;font-weight:600}
+#monthly .balance input {width:100%;margin-top:6px;font-size:18px;text-align:right}
+#monthly .line {margin-top:13px}
+#monthly .muted {line-height:1.45;margin:9px 0}
+#monthly .attention {color:#92510b}
+#monthly .warning {background:#fff3da;color:#794817;border-radius:8px;padding:10px 12px;font-size:13px}
+#monthly input[type=checkbox] {width:18px;height:18px;accent-color:#176857;cursor:pointer}
+#monthly table {margin-top:10px}
+#monthly td,#monthly th {vertical-align:middle;padding:9px 6px}
+#monthly td:not(:first-child),#monthly th:not(:first-child) {text-align:right}
+#monthly td input[type=number] {width:113px;text-align:right;padding-right:5px}
+#monthly .override {background:#eaf6f1 !important;border-color:#217b69 !important}
+#monthly .options td:not(:first-child),#monthly .options th:not(:first-child) {text-align:center}
+#monthly .history td {white-space:nowrap}
+#monthly .history td:first-child {position:sticky;left:0;background:white}
+#monthly .history th:first-child {position:sticky;left:0;z-index:1}
+#monthly .history tr.highlight td {background:#e3f4ec}
+#monthly .history button {padding:4px 8px}
+#monthly .history .scroll {max-height:410px}
+#monthly .bills {overflow-x:auto}
+#monthly .bills table {min-width:470px}
+#monthly details {margin-top:16px}
+#monthly summary {font-size:14px}
+#monthly #plan-status {font-size:13px}
+#monthly .controls {justify-content:flex-start}
+@media(max-width:940px){
+    #monthly .layout {grid-template-columns:1fr}
+    #monthly .cash-column {display:grid;grid-template-columns:1fr 1fr;gap:12px}
+}
+@media(max-width:610px){
+    #monthly .cash-column {display:block}
+    #monthly .layout {gap:0}
+    #monthly .layout>* {min-width:0}
+    #monthly .toolbar {align-items:start}
+    #monthly table {font-size:13px}
+    #monthly .bills table {min-width:0}
+    #monthly td input[type=number] {width:100%;min-width:0;padding:7px 2px;appearance:textfield}
+    #monthly .bills td,#monthly .bills th {padding:8px 3px;white-space:normal}
+    #monthly .bills table {table-layout:fixed}
+    #monthly .bills th:first-child {width:35%}
+    #monthly .bills th:last-child {width:13%}
+    #monthly .bills small {overflow-wrap:anywhere}
+    #monthly .bills input::-webkit-inner-spin-button {appearance:none}
+}
+</style>
+<div class="toolbar">
+  <div class="controls">
+    <h2>Monthly cash</h2>
+    <input id="plan-month" type="month" max="2099-12" aria-label="Plan month">
+    <button id="today-plan">This month</button>
+  </div>
+  <div class="controls">
+    <span id="plan-status" role="status"></span>
+    <button id="undo-plan" disabled>Undo edits</button>
+    <button id="save-plan" disabled>Save on PC</button>
+  </div>
+</div>
+<p id="plan-message" class="warning" hidden></p>
+<div id="plan-editor" hidden>
+  <div class="layout">
+    <div class="cash-column">
+      <section class="cashbox" aria-live="polite">
+        <small id="end-label">Left after bills and reserve</small>
+        <strong id="end-left"></strong>
+        <div class="line"><span id="mid-label">Left by the 15th</span><output id="mid-left"></output></div>
+        <hr>
+        <div class="line"><span>Due by the 15th</span><b id="mid-due"></b></div>
+        <div class="line"><span>Still due this month</span><b id="end-due"></b></div>
+        <small id="missing-bills"></small>
+      </section>
+      <section>
+        <label class="balance">Chequing balance
+          <input type="number" step="0.01" id="cash" data-field="cash" placeholder="Enter balance">
+          <small id="cash-source"></small>
+        </label>
+        <label class="balance">Reserve to keep
+          <input type="number" min="0" step="0.01" id="reserve" data-field="reserve">
+        </label>
+        <p class="muted">Update chequing after a payment clears. Marking a bill paid only clears its remaining amount.</p>
+      </section>
+    </div>
+    <section>
+      <div class="line" style="margin-top:0"><h2>Bills</h2><b id="bill-total"></b></div>
+      <p class="muted">The month total follows the history settings. Cash calculations use the amounts still due.</p>
+      <div class="bills">
+        <table>
+          <thead><tr><th>Bill</th><th>Full month</th><th>Still due</th><th>Paid</th></tr></thead>
+          <tbody id="plan-bills"></tbody>
+        </table>
+      </div>
+      <details>
+        <summary>Bill settings</summary>
+        <p class="muted">Choose which bills count by the 15th, which count in the month total, and which amounts carry into the next month.</p>
+        <div class="scroll"><table class="options">
+          <thead><tr><th>Bill</th><th>By the 15th</th><th>Month total</th><th>Carry forward</th></tr></thead>
+          <tbody id="plan-options"></tbody>
+        </table></div>
+      </details>
+      <div id="plan-differences" hidden>
+        <h3 style="margin-top:18px">Local overrides</h3>
+        <div id="plan-changes"></div>
+      </div>
+    </section>
+  </div>
+</div>
+<section class="history">
+  <div class="line" style="margin-top:0"><h2>Monthly history</h2><a id="sheet-link" hidden target="_blank" rel="noopener noreferrer">Open Google Sheet</a></div>
+  <p class="muted" id="history-info"></p>
+  <div class="scroll"><table><thead id="history-head"></thead><tbody id="history-body"></tbody></table></div>
+</section>
+<script>
+(() => {
+    const source = HISTORY_JSON;
+    const element = id => document.getElementById(id);
+    const format = new Intl.NumberFormat('en-CA', {style:'currency', currency:'CAD'});
+    const money = value => value == null ? '—' : format.format(value / 100);
+    const display = value => value == null ? '' : (value / 100).toFixed(2);
+    const monthLabel = key => new Date(key + '-01T12:00:00').toLocaleString('en-CA', {month:'short',year:'numeric'});
+    const sheetMonth = source.asOf.slice(0,7);
+    const confirmed = key => key <= source.paidThrough && key in source.history;
+    const today = new Date();
+    const thisMonth = today.getFullYear() + '-' + String(today.getMonth()+1).padStart(2,'0');
+    const cards = source.billDefaults.flatMap((bill, i) => bill.card ? [i] : []);
+    const settings = {midmonth:'By the 15th',include:'Month total',carry:'Carry forward'};
+    const monthInput = element('plan-month');
+    monthInput.min = source.firstMonth;
+    if (source.sheetUrl) {
+        element('sheet-link').href = source.sheetUrl;
+        element('sheet-link').hidden = false;
+    }
+    let saved = {};
+    let month = '';
+    let base = {};
+    let edits = {};
+    let dirty = false;
+    let editable = false;
+    const value = key => edits[key] ?? base[key];
+
+    function message(text) {
+        element('plan-message').hidden = !text;
+        element('plan-message').textContent = text;
+    }
+    function previous(key, fallback) {
+        const prior = Object.keys(saved).filter(k => k < month && key in saved[k].plan).sort().pop();
+        return prior ? saved[prior].plan[key] : fallback;
+    }
+    function defaultPlan() {
+        const sheet = source.history[month] || [];
+        const current = month === sheetMonth;
+        const lastDate = Object.keys(source.balances).filter(day => day.slice(0,7) <= month).sort().pop();
+        const useSheet = month >= sheetMonth && source.cash != null && (!lastDate || lastDate <= source.asOf);
+        base = {
+            reserve: previous('reserve',source.reserve),
+            cash: useSheet ? source.cash : source.balances[lastDate] ?? null
+        };
+        element('cash-source').textContent = useSheet ? 'Sheet · ' + source.asOf :
+            lastDate ? 'Bank balance · ' + lastDate : 'Balance unavailable';
+        const missing = [];
+        const notes = [];
+        for (const [i,name] of source.names.entries()) {
+            const card = cards.includes(i);
+            const defaults = source.billDefaults[i];
+            base['midmonth-'+i] = previous('midmonth-'+i, defaults.midmonth);
+            base['include-'+i] = previous('include-'+i, defaults.include && (!defaults.excludeFrom || month < defaults.excludeFrom));
+            base['carry-'+i] = previous('carry-'+i, defaults.carry);
+            let amount = sheet[i] ?? null;
+            let note = amount == null ? '' : 'Sheet';
+            const matches = source.statements.filter(s => s.card === name && s.due.startsWith(month));
+            if (card && matches.length === 1) {
+                amount = matches[0].amount;
+                note = 'Statement · due ' + matches[0].due;
+                if (sheet[i] != null && sheet[i] !== amount) note += ' · Sheet ' + money(sheet[i]);
+            } else if (card) {
+                missing.push(name);
+                note = (matches.length ? 'Conflicting PDFs' : 'No PDF') + (amount == null ? '' : ' · Sheet');
+            }
+            if (amount == null && base['carry-'+i] && month >= sheetMonth) {
+                const past = [...new Set([...Object.keys(source.history), ...Object.keys(saved)])]
+                    .filter(k => k < month).sort().reverse();
+                for (const key of past) {
+                    amount = saved[key]?.plan['amount-'+i] ?? source.history[key]?.[i] ?? null;
+                    if (amount != null) {
+                        note = 'Carried from ' + monthLabel(key);
+                        break;
+                    }
+                }
+            }
+            base['amount-'+i] = amount;
+            // Blank current cells mean settled only when the sheet has the full bill.
+            const currentDue = source.remaining[i] ?? (sheet[i] == null ? amount : 0);
+            base['remaining-'+i] = confirmed(month) ? 0 : current ? currentDue : amount;
+            notes.push(note);
+        }
+        const warnings = [];
+        if (missing.length && !confirmed(month) && source.asOf) warnings.push('Missing or unclear card statements. Using sheet amounts where available.');
+        if (source.skipped) warnings.push(source.skipped + ' unreadable or unrecognized statement PDF(s).');
+        const balanceDate = useSheet ? source.asOf : lastDate;
+        if (balanceDate && balanceDate.slice(0,7) < month) warnings.push('Chequing is from an earlier month. Check the balance.');
+        if (month < sheetMonth && !confirmed(month)) warnings.push('Historical plan. Only full bill amounts were saved in the sheet. Payment status is unknown.');
+        if (!editable) warnings.push('Preview only. Open the local dashboard to save changes.');
+        message(warnings.join(' '));
+        return notes;
+    }
+    function renderEditor(notes) {
+        const bills = element('plan-bills');
+        const options = element('plan-options');
+        bills.replaceChildren();
+        options.replaceChildren();
+        for (const [i,name] of source.names.entries()) {
+            const row = bills.insertRow();
+            const label = row.insertCell();
+            label.textContent = name;
+            const small = document.createElement('small');
+            small.textContent = notes[i];
+            if (cards.includes(i) && !notes[i].startsWith('Statement')) small.className = 'attention';
+            label.append(small);
+            const setting = options.insertRow();
+            setting.insertCell().textContent = name;
+            for (const [key,title] of Object.entries({amount:'Full month', remaining:'Still due', paid:'Paid', ...settings})) {
+                const control = document.createElement('input');
+                control.dataset.field = key + '-' + i;
+                control.setAttribute('aria-label', name + ' ' + title);
+                if (key === 'amount' || key === 'remaining') {
+                    control.type = 'number';
+                    control.step = '0.01';
+                    control.min = '0';
+                    control.placeholder = '—';
+                } else {
+                    control.type = 'checkbox';
+                }
+                const target = key in settings ? setting : row;
+                target.insertCell().append(control);
+            }
+        }
+    }
+    function refresh() {
+        let due = 0, mid = 0, total = 0;
+        let incomplete = false, missingMid = false, missingTotal = false;
+        for (let i=0; i<source.names.length; i++) {
+            const amount = value('amount-'+i);
+            const remaining = value('remaining-'+i);
+            if (value('include-'+i)) {
+                total += amount ?? 0;
+                if (amount == null && !confirmed(month)) missingTotal = true;
+            }
+            if (remaining == null) incomplete = true;
+            due += remaining ?? 0;
+            if (value('midmonth-'+i)) {
+                mid += remaining ?? 0;
+                if (remaining == null) missingMid = true;
+            }
+        }
+        const ready = value('cash') != null && value('reserve') != null;
+        const available = value('cash') - value('reserve');
+        for (const [prefix, sum, missing] of [['mid',mid,missingMid],['end',due,incomplete]]) {
+            const left = ready && !missing ? available - sum : null;
+            element(prefix+'-due').textContent = money(sum) + (missing ? ' + ?' : '');
+            element(prefix+'-left').textContent = money(left);
+            element(prefix+'-left').classList.toggle('shortfall',left < 0);
+            const when = prefix === 'mid' ? 'by the 15th' : 'after bills and reserve';
+            element(prefix+'-label').textContent = (left < 0 ? 'Shortfall ' : 'Left ') + when;
+        }
+        element('missing-bills').textContent = incomplete ? 'Enter the missing amounts still due to finish the calculation.' : '';
+        element('bill-total').textContent = (missingTotal ? 'Known total ' : 'Month total ') + money(total);
+        for (const input of document.querySelectorAll('#plan-editor [data-field]')) {
+            const key = input.dataset.field;
+            if (key.startsWith('paid-')) {
+                const index = key.split('-')[1];
+                input.disabled = confirmed(month) && value('amount-'+index) == null && value('remaining-'+index) === 0;
+                input.checked = !input.disabled && value('remaining-'+index) === 0;
+            } else if (input.type === 'checkbox') {
+                input.checked = value(key);
+            } else if (input !== document.activeElement) {
+                input.value = display(value(key));
+            }
+            input.classList.toggle('override',key in edits);
+        }
+        showOverrides();
+        dirty = JSON.stringify(edits) !== JSON.stringify(saved[month]?.plan ?? {});
+        element('plan-status').textContent = dirty ? 'Unsaved edits' : Object.keys(edits).length ? 'Saved on PC' : '';
+        element('save-plan').disabled = !editable || !dirty;
+        element('undo-plan').disabled = !dirty;
+    }
+    function showOverrides() {
+        const changes = element('plan-changes');
+        changes.replaceChildren();
+        element('plan-differences').hidden = !Object.keys(edits).length;
+        for (const [key, local] of Object.entries(edits)) {
+            const [field,index] = key.split('-');
+            const labels = {amount:'Full month',remaining:'Still due',cash:'Chequing',reserve:'Reserve',...settings};
+            const name = index == null ? labels[field] : source.names[index] + ' · ' + labels[field];
+            const describe = n => typeof n === 'boolean' ? (n ? 'Yes' : 'No') : money(n);
+            const line = document.createElement('div');
+            line.className = 'line';
+            const label = document.createElement('span');
+            label.textContent = name + ' · ' + describe(local);
+            const reset = document.createElement('button');
+            reset.textContent = 'Use default ' + describe(base[key]);
+            reset.onclick = () => {
+                delete edits[key];
+                refresh();
+            };
+            line.append(label, reset);
+            changes.append(line);
+        }
+    }
+    function setValue(key, newValue) {
+        if (newValue == null || newValue === base[key]) delete edits[key];
+        else edits[key] = newValue;
+    }
+    element('plan-editor').addEventListener('input', event => {
+        const input = event.target;
+        const key = input.dataset.field;
+        if (!key) return;
+        if (!input.validity.valid) {
+            element('save-plan').disabled = true;
+            element('plan-status').textContent = 'Check the amount';
+            return;
+        }
+        const [field,index] = key.split('-');
+        const next = input.type === 'checkbox' ? input.checked :
+            input.value === '' ? null : Math.round(input.valueAsNumber * 100);
+        const dueKey = 'remaining-'+index;
+        if (field === 'paid') {
+            setValue(dueKey, next ? 0 : value('amount-'+index));
+        } else {
+            const followsAmount = field === 'amount' && value(dueKey) === value(key) && value(dueKey) !== 0;
+            setValue(key,next);
+            if (followsAmount) setValue(dueKey,value(key));
+        }
+        refresh();
+    });
+    element('plan-editor').addEventListener('focusout', event => {
+        const input = event.target;
+        if (input.type === 'number') {
+            input.value = display(value(input.dataset.field));
+            refresh();
+        }
+    });
+    function updatePaymentStatus(row) {
+        const key = row.dataset.month;
+        const status = row.querySelector('.payment-status');
+        if (!confirmed(key)) {
+            status.textContent = '—';
+            return;
+        }
+        const outstanding = Object.entries(saved[key]?.plan ?? {}).some(
+            ([field, amount]) => field.startsWith('remaining-') && amount > 0);
+        status.textContent = outstanding ? 'Balance due' : 'Paid';
+        status.title = 'Household confirmed payment through ' + monthLabel(source.paidThrough);
+    }
+    function renderHistory() {
+        element('history-info').textContent = source.asOf
+            ? 'Monthly snapshot · ' + source.asOf + '. Totals follow each month’s sheet formula. Local overrides appear in the plan above.'
+            : 'Import a Monthly sheet to populate history.';
+        const head = element('history-head').insertRow();
+        for (const name of ['Month','Payment status','Sheet total',...source.names]) {
+            const cell = document.createElement('th');
+            cell.textContent = name;
+            head.append(cell);
+        }
+        for (const key of Object.keys(source.history).sort().reverse()) {
+            const row = element('history-body').insertRow();
+            row.dataset.month = key;
+            const button = document.createElement('button');
+            button.textContent = monthLabel(key);
+            button.onclick = () => {
+                chooseMonth(key);
+                if (month === key) element('monthly').scrollIntoView();
+            };
+            row.insertCell().append(button);
+            const status = row.insertCell();
+            status.className = 'payment-status';
+            updatePaymentStatus(row);
+            const amounts = source.history[key];
+            for (const amount of [amounts[9], ...amounts.slice(0,9)]) {
+                row.insertCell().textContent = money(amount);
+            }
+        }
+    }
+    function openMonth(key) {
+        month = key;
+        monthInput.value = month;
+        edits = {...saved[month]?.plan};
+        const notes = defaultPlan();
+        renderEditor(notes);
+        element('plan-editor').hidden = false;
+        for (const row of element('history-body').rows) {
+            row.classList.toggle('highlight',row.dataset.month === month);
+        }
+        refresh();
+    }
+    function chooseMonth(key) {
+        if (!key || !monthInput.validity.valid || (dirty && !confirm('Discard unsaved changes for this month?'))) {
+            monthInput.value = month;
+            return;
+        }
+        openMonth(key);
+    }
+    monthInput.onchange = () => chooseMonth(monthInput.value);
+    element('today-plan').onclick = () => chooseMonth(thisMonth);
+    element('undo-plan').onclick = () => openMonth(month);
+    element('save-plan').onclick = async () => {
+        const update = {month, revision:saved[month]?.revision ?? 0, plan:{...edits}};
+        const save = element('save-plan');
+        save.disabled = true;
+        element('plan-status').textContent = 'Saving…';
+        try {
+            const response = await fetch('/monthly', {
+                method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(update)
+            });
+            if (response.status === 409) throw Error('Another tab saved changes. Reload before editing again.');
+            if (!response.ok) throw Error('Save failed. Check amounts and try again.');
+            const {revision} = await response.json();
+            saved[update.month] = {plan:update.plan, revision};
+            const row = element('history-body').querySelector('[data-month="' + update.month + '"]');
+            if (row) updatePaymentStatus(row);
+            if (month === update.month) refresh();
+        } catch (error) {
+            element('plan-status').textContent = 'Unsaved edits';
+            message(error.message);
+            save.disabled = false;
+        }
+    };
+    window.addEventListener('beforeunload', event => {
+        if (dirty) {
+            event.preventDefault();
+            event.returnValue = true;
+        }
+    });
+    async function start() {
+        renderHistory();
+        if (location.protocol === 'http:') {
+            try {
+                const response = await fetch('/monthly', {cache:'no-store'});
+                if (!response.ok) throw Error('Load failed');
+                saved = await response.json();
+                editable = true;
+            } catch {
+                message('Local overrides could not be loaded. Refresh to try again.');
+                return;
+            }
+        }
+        openMonth(thisMonth);
+    }
+    start();
+})();
+</script>

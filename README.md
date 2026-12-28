@@ -1,0 +1,106 @@
+<p align="center">
+  <img src="frontend/public/assets/fiscalfreak.png" alt="A wide-eyed raccoon clutching a receipt" width="168">
+</p>
+<h1 align="center">FiscalFreak</h1>
+<p align="center"><strong>Get weirdly into your finances.</strong></p>
+
+FiscalFreak is a local household budget dashboard for Windows. Import your bank and credit card exports, see what you spent, and work out how much cash is left after bills. Your records stay in a SQLite database on your computer. You never need to connect a bank account.
+
+- **Track spending** by month, category and grocery store. Spot refunds, transfers and transactions that need a second look.
+- **Keep tabs on subscriptions** by comparing actual charges with monthly, quarterly and annual budgets.
+- **Plan payday** with separate totals for bills due by the 15th and by month-end. Set a reserve and see what remains.
+- **Give savings a job** by assigning money to goals and tracking the amount still available.
+
+The dashboard uses Canadian dollars. Try the fictional demo in a separate checkout to explore all eight tabs without importing personal data.
+
+## First install on Windows
+
+Install Git, Python 3.13 and Node.js with npm. Python 3.13 and Node.js 26 were used for testing. In PowerShell, clone the repository and enter the project folder.
+
+```powershell
+git clone https://github.com/Gerras/fiscalfreak.git
+Set-Location fiscalfreak
+```
+
+Choose **one** setup mode.
+
+| Goal | Command |
+| --- | --- |
+| New, empty household | `.\scripts\setup.ps1` |
+| Explore with fictional transactions in a separate checkout | `.\scripts\setup.ps1 -Demo` |
+| Move your household from another computer | `.\scripts\setup.ps1 -RestoreFrom 'E:\fiscalfreak.hfb'` |
+
+Setup creates the Python environment, installs pinned dependencies, builds the frontend and local API documentation, enables the Git hook and prepares the database. Add `-AtSignIn` to create a Windows startup shortcut on the new machine. To start immediately, run `.\scripts\start.ps1` and open [the dashboard](http://127.0.0.1:8765/). Press Ctrl+C in that terminal to stop. Use `.\scripts\start.ps1 -Background` for a hidden server. Normal use requires only Python and the built files.
+
+## Moving your own records
+
+1. Finish saves and imports on the old computer. From that checkout run `.\scripts\backup.ps1 -Destination 'E:\fiscalfreak.hfb'`. Choose a strong, unique passphrase. Store it separately. Losing the passphrase makes the archive unusable.
+2. Transfer the encrypted `.hfb` file separately from Git. Use the restore setup command above in a fresh checkout. For an already installed, untouched empty household with the server stopped, use `.\scripts\restore.ps1 -Backup 'E:\fiscalfreak.hfb'`.
+3. Start the dashboard, check the balances and history, and verify the ledger. Keep the old computer's copy until the checks pass. Use one active copy at a time. Changes on different computers are independent.
+
+The portable backup contains a consistent SQLite copy, the active household profile, original exports, statements and legacy configuration under the data folder. Reports are rebuilt on restore. Machine settings, dependencies, old backup snapshots and the sign-in shortcut stay on their original machine. The archive uses [Fernet with Argon2id](https://cryptography.io/en/latest/fernet/#using-passwords-with-fernet) and supports up to 512 MiB of input. Restore refuses to overwrite a populated household or a different local profile. For an automatic filename in the private backups folder, omit `-Destination`.
+
+`python -B finance_db.py backup` and automatic snapshots in `data/backups/` are **unencrypted, database-only** recovery copies. Protect the entire data folder. Keep a separate encrypted backup before changing machines. A fresh installation never requires the old JSON files.
+
+## Local settings and Git
+
+| Location | Purpose |
+| --- | --- |
+| `.env.example` | Tracked template for machine defaults |
+| `.env` | Ignored local settings. Default `APP_HOST=127.0.0.1`, `APP_PORT=8765`, `DATA_DIR=./data` and `CURRENCY=CAD` |
+| `config/household.example.json` | Tracked, fictional account and bill mappings |
+| `config/household.local.json` | Ignored profile for your account identifiers, bill rules and optional Google Sheets IDs |
+| `data/finance.db` | Ledger, imported rows, coverage, account balances, statements, rules, payment confirmations, Monthly history and overrides, savings |
+| `data/imports/` | Original CSVs, converted CSVs, staged input and statement PDFs |
+| `data/config/` | Private legacy JSON inputs and exported edits |
+| `data/reports/` | Regenerated HTML, JSON and CSV reports |
+
+For a new household, copy the example profile to the local filename and edit only the local copy. Leave both Sheets IDs empty to omit the link. The planner currently supports nine ordered bills. Preserve the order and stable account IDs once records exist. Billing defaults include which bills count by the 15th, in monthly history and in rollover. Review card mappings before importing. Settings are read when Python starts.
+
+Paths can be absolute or relative to the project. Process environment variables override `.env`. To store your data outside the repository set `DATA_DIR` and optionally `FINANCE_PROFILE` in `.env`. Keep custom private paths outside the checkout or add them to local Git exclusions. An explicitly configured profile must exist before normal use. A change of directory selects a different household. It does not move any records.
+
+Before committing, review `git status --short` and `git diff --cached`. Run `python -B scripts/check_staged.py --all` to check the entire index. The hook checks staged files and common identifying patterns, including the local profile where present. Manual review still matters. Keep all bank files, generated reports, real profiles, logs and backups out of Git. The built frontend, generated client and OpenAPI output are reproducible and ignored.
+
+## Monthly intake
+
+Use the virtual environment's Python for all commands. On Windows use `.\.venv\Scripts\python.exe` in place of `python` or activate it first.
+
+1. Keep originals. Place direct card or canonical exports in `data/imports/`, supported bank and card exports for conversion in `data/imports/new-accounts/`, and PDF statements in `data/imports/statements/`.
+2. For a linked Monthly sheet, refresh its read-only snapshot through the authorized intake workflow in [AGENTS.md](AGENTS.md). Google Sheets access is separate from the app. A restore retains the latest imported snapshot.
+3. Run `python -B convert_exports.py` for staged exports and `python -B analyze.py`. Reload the dashboard. Use **Save on PC** for changes in Monthly and Savings. A conflict means another tab has saved a newer revision.
+4. Check coverage, flagged entries, `data/reports/review.csv` and `data/reports/ledger.csv`. `data/reports/dashboard.html` is also a standalone offline snapshot. Monthly and Savings in the live app read SQLite. The six reporting tabs use the last analysis.
+
+To edit rules, export a new working file using `python -B finance_db.py export merchants data/config/merchants-edit.json`. Keep its revision sidecar, edit the JSON, then run `python -B finance_db.py import merchants data/config/merchants-edit.json`. Substitute `recurring` for subscription changes. Use a new filename each time. Regenerate reports after changes.
+
+To rebuild the reports from SQLite while leaving pending imports untouched, run `python -B finance_db.py reports`.
+
+The analyzer merges overlapping files using the maximum multiplicity of matching transactions in each file. Keep distinct stable account IDs even where card endings match. Review ambiguous duplicates, transfers and cash withdrawals. Net spending includes purchases less merchant refunds and excludes confirmed transfers and card payments. Pending items are excluded by default.
+
+For canonical UTF-8 CSV use the following columns.
+
+```csv
+date,account,merchant,amount,status,kind
+2027-01-01,checking-1,Market,45.00,posted,expense
+2027-01-02,checking-1,Salary,-1000.00,posted,income
+2027-01-03,checking-1,Card payment,100.00,posted,transfer
+2027-01-04,checking-1,Refund,-5.00,posted,refund
+```
+
+Amounts are in CAD with positive expenses and negative credits. Use ISO dates, posted or pending status and expense, refund, income, transfer, reward, review or a blank kind. Optional coverage_start and coverage_end columns give inclusive file coverage. Keep raw files for conversion out of the top-level imports folder. Unrecognized formats require a validated adapter.
+
+Options include `--start YYYY-MM-DD --end YYYY-MM-DD`, `--cycle-day 17`, `--include-pending` and `--as-of YYYY-MM-DD`. Cycle periods use transaction dates and are approximate. Coverage without explicit export dates is inferred from observed dates. Only compare complete periods or matched elapsed periods.
+
+## Maintenance and development
+
+Run `python -B finance_db.py upgrade` after a schema change. The legacy `migrate` command is for importing old JSON inputs from `data/config/` and original exports into a missing database. Never run the legacy migration to initialize a new empty household. Use `init` for that purpose. Use the restore script for encrypted archives.
+
+FastAPI serves the React and Tailwind dashboard on the loopback interface. The API uses integer CAD cents. See [the local API documentation](http://127.0.0.1:8765/docs) and [OpenAPI specification](http://127.0.0.1:8765/openapi.json). Interactive PUT requests save to the local database. Update `backend/schemas.py` and `backend/main.py`, keep operation IDs stable, then regenerate the client.
+
+| Command inside `frontend/` | Purpose |
+| --- | --- |
+| `npm.cmd run api:generate` | Export OpenAPI and generate TypeScript models, Fetch functions and TanStack Query helpers |
+| `npm.cmd run dev` | Run Vite with an API proxy to the local backend, including real writes |
+| `npm.cmd run build` | Regenerate types, type-check and build the app and offline documentation assets |
+| `npm.cmd test` | Run synthetic planner tests |
+
+After setup, run `.\.venv\Scripts\python.exe -B -m unittest discover -s tests` in the project root. Restart Python after backend changes. Refresh the page after frontend builds. Routine intake needs no frontend build.

@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+if [ -f .venv/Scripts/python.exe ]; then
+  exec .venv/Scripts/python.exe -B scripts/check_staged.py
+elif [ -x .venv/bin/python ]; then
+  exec .venv/bin/python -B scripts/check_staged.py
+fi
+exec python -B scripts/check_staged.py

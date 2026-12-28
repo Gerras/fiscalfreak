@@ -1,0 +1,35 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Segoe UI", system-ui, sans-serif;
+  --color-ink: #172d2a;
+  --color-muted: #536964;
+  --color-line: #dce6e1;
+  --color-paper: #f5f8f6;
+  --color-brand: #08644d;
+}
+
+@layer base {
+  body {
+    @apply bg-paper text-ink antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+  button:not(:disabled), select, summary, input[type="checkbox"] { cursor: pointer; }
+  button:disabled { @apply opacity-50; }
+  button, a, input, summary, select { @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600; }
+  input[type="number"] { appearance: textfield; }
+  input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { appearance: none; }
+  input[type="checkbox"] { @apply accent-brand size-4; }
+  summary::-webkit-details-marker { display: none; }
+  a:not([role="tab"]) { @apply text-brand font-semibold hover:underline; }
+}
+
+@media print {
+  body { print-color-adjust: exact; }
+  nav, button { display: none !important; }
+  [role="tabpanel"][hidden] { display: block !important; }
+  .overflow-auto, .overflow-x-auto { max-height: none; overflow: visible; }
+  table { font-size: 9pt; }
+  th, td { position: static !important; }
+  tr, article { break-inside: avoid; }
+}

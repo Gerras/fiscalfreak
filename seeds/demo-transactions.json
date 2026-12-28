@@ -1,0 +1,14 @@
+{
+  "transactions": [
+    {"daysAgo": 48, "account": "card", "merchant": "Example Market", "amount": 82.25, "kind": "expense"},
+    {"daysAgo": 32, "account": "card", "merchant": "Demo Media", "amount": 8.25, "kind": "expense"},
+    {"daysAgo": 17, "account": "card", "merchant": "Sample Theatre", "amount": 30, "kind": "expense"},
+    {"daysAgo": 4, "account": "card", "merchant": "Example Market", "amount": 5, "kind": "expense"},
+    {"daysAgo": 2, "account": "bank", "merchant": "Example transfer", "amount": 70, "kind": "transfer"},
+    {"daysAgo": 0, "account": "card", "merchant": "Demo Media", "amount": 8.25, "kind": "expense"}
+  ],
+  "recurring": [
+    {"name": "Demo Media", "category": "Subscriptions", "frequency": "monthly", "status": "active", "amount": 8.25}
+  ],
+  "bills": [6400, 120000, 8000, 5300, 2900, 0, 0, 7500, 3400]
+}
