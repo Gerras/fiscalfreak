@@ -6,6 +6,7 @@ import json
 import re
 import sqlite3
 from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -13,10 +14,15 @@ from tempfile import TemporaryDirectory
 from settings import DATA_DIR, ROOT
 
 DB = DATA_DIR / "finance.db"
-VERSION = 1
-# Each future migration is a callable accepting the open write transaction.
-# The key is its destination version. Schema v1 already stores all portable data.
-MIGRATIONS = {}
+VERSION = 2
+REPORT_OPTIONS_SCHEMA = """
+CREATE TABLE report_options (
+    id INTEGER PRIMARY KEY CHECK(id=1), start TEXT, end TEXT,
+    cycle_day INTEGER CHECK(cycle_day BETWEEN 1 AND 28),
+    include_pending INTEGER NOT NULL CHECK(include_pending IN (0,1)), as_of TEXT
+);
+"""
+MIGRATIONS = {2: lambda db: db.execute(REPORT_OPTIONS_SCHEMA)}
 DEMO_EXPORT = "demo-transactions.csv"
 SCHEMA = """
 CREATE TABLE accounts (id TEXT PRIMARY KEY);
@@ -76,7 +82,7 @@ CREATE TABLE savings_entries (
 );
 CREATE TABLE balances (date TEXT PRIMARY KEY, amount_cents INTEGER);
 CREATE TABLE statements (source TEXT PRIMARY KEY, card TEXT, due TEXT, amount_cents INTEGER);
-"""
+""" + REPORT_OPTIONS_SCHEMA
 RULE_TABLES = {"merchants": "merchant_rules", "recurring": "recurring"}
 
 
@@ -322,6 +328,58 @@ def save_transactions(db, rows):
                    ((r["id"], source) for r in rows for source in r["source_names"]))
 
 
+@dataclass(frozen=True)
+class ReportOptions:
+    start: dt.date | None = None
+    end: dt.date | None = None
+    cycle_day: int | None = None
+    include_pending: bool = False
+    as_of: dt.date | None = None
+
+
+def save_report_options(db, options):
+    """Only the standard intake updates the shared dashboard selection."""
+    db.execute("DELETE FROM report_options")
+    if options != ReportOptions():
+        db.execute("INSERT INTO report_options VALUES (1, ?, ?, ?, ?, ?)", (
+            options.start and options.start.isoformat(), options.end and options.end.isoformat(),
+            options.cycle_day, options.include_pending, options.as_of and options.as_of.isoformat(),
+        ))
+
+
+def read_report_options(db):
+    row = db.execute("SELECT * FROM report_options WHERE id=1").fetchone()
+    if row is None:
+        return ReportOptions()
+
+    def date(key):
+        return dt.date.fromisoformat(row[key]) if row[key] else None
+
+    return ReportOptions(date("start"), date("end"), row["cycle_day"],
+                         bool(row["include_pending"]), date("as_of"))
+
+
+def read_ledger(db, *, with_sources=False):
+    """Use classified transactions in the same order as intake, including duplicate occurrences."""
+    rows = [dict(row) for row in db.execute("""
+        SELECT id, account, date, description, amount_cents AS amount, status, kind,
+               merchant, category, duplicate_flag, classification_note
+        FROM transactions ORDER BY date, account, description, amount_cents, id
+    """)]
+    if with_sources:
+        sources = {}
+        for key, source in db.execute(
+                "SELECT transaction_id, source FROM transaction_sources ORDER BY transaction_id, source"):
+            sources.setdefault(key, []).append(source)
+        for row in rows:
+            row["sources"] = "; ".join(sources.get(row["id"], []))
+    coverage = {}
+    for account, start, end in db.execute(
+            "SELECT account, start, end FROM coverage ORDER BY source, account, start, end"):
+        coverage.setdefault(account, []).append((dt.date.fromisoformat(start), dt.date.fromisoformat(end)))
+    return rows, coverage
+
+
 def empty_savings():
     return dict(revision=0, plan={"accounts": [], "allocations": []})
 
@@ -334,7 +392,7 @@ def is_pristine(db):
         return False
     if dict(db.execute("SELECT name, revision FROM rule_revisions")) != dict.fromkeys(RULE_TABLES, 1):
         return False
-    for name in ("accounts", "exports", "source_rows", "coverage", "transactions",
+    for name in ("report_options", "accounts", "exports", "source_rows", "coverage", "transactions",
                  "transaction_sources", "merchant_rules", "recurring", "monthly_snapshot",
                  "monthly_remaining", "monthly_history", "monthly_payments", "monthly_plans",
                  "monthly_overrides", "balances", "statements"):
@@ -372,7 +430,6 @@ def upgrade():
 def seed_demo(db):
     """Load only synthetic entries into a new or untouched database."""
     from analyze import ingest, classify, summary
-    from types import SimpleNamespace
 
     def sample(name):
         return json.loads((ROOT / "seeds" / f"{name}.json").read_text(encoding="utf-8"))
@@ -405,7 +462,7 @@ def seed_demo(db):
         rows, coverage = ingest([path], db)
     for row in rows:
         classify(row, rules)
-    options = SimpleNamespace(start=None, end=None, cycle_day=None, as_of=today, include_pending=False)
+    options = ReportOptions(as_of=today)
     summary(rows, coverage, options, demo["recurring"])
     save_transactions(db, rows)
 

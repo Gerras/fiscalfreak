@@ -142,7 +142,7 @@ export function App() {
       </header>
       {data ? <DashboardView data={data} /> : isPending
         ? <p role="status">Loading dashboard…</p>
-        : <Alert>Dashboard unavailable. Run python analyze.py and reload the page.</Alert>}
+        : <Alert>Dashboard unavailable. Check the local database and run setup if you recently updated FiscalFreak.</Alert>}
     </main>
   )
 }

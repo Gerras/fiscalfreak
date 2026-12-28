@@ -1,12 +1,12 @@
 """Exercise the HTTP contract with disposable data, including simultaneous saves."""
 import asyncio
+import csv
 from contextlib import closing
 import datetime as dt
 import importlib.util
 import json
 from pathlib import Path
 import tempfile
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -41,34 +41,82 @@ class DashboardAPI(unittest.IsolatedAsyncioTestCase):
                 "remaining": [None] * 9, "history": {"2026-01": [None] * 9 + [0]},
             })
             db.execute("INSERT INTO monthly_payments VALUES (1, '2025-12', 'Confirmed')")
-        self.reports = path.parent
-        self.enterContext(patch("backend.main.REPORTS", self.reports))
+        self.data = path.parent
+        self.enterContext(patch.object(finance_db, "DATA_DIR", self.data))
         self.client = await self.enterAsyncContext(httpx.AsyncClient(
             transport=httpx.ASGITransport(app=self.app), base_url=ORIGIN, headers={"Origin": ORIGIN},
         ))
 
-    async def test_report_amounts_and_downloads(self):
-        from analyze import summary
+    async def test_dashboard_and_downloads_read_sqlite_without_report_files(self):
+        from analyze import classify, ingest, summary
 
-        options = SimpleNamespace(start=None, end=None, cycle_day=26, include_pending=False,
-                                  as_of=dt.date(2026, 1, 25))
-        report, _ = summary([], {}, options, [
-            dict(name="Annual", amount=19.99, category="Other", status="active", frequency="annual"),
-        ])
-        report["review_count"] = 1
-        (self.reports / "summary.json").write_text(json.dumps(report), encoding="utf-8")
-        review = b"id,date,description,amount_cad,review_reason\nx,2026-01-10,Market,-2.45,Refund\n"
-        (self.reports / "review.csv").write_bytes(review)
+        source = self.data / "input.csv"
+        source.write_text(
+            "date,account,merchant,amount,status,kind,coverage_start,coverage_end\n"
+            "2026-01-03,card,Digital,2.45,posted,expense,2026-01-01,2026-02-28\n"
+            "2026-01-20,card,Digital,2.45,posted,expense,2026-01-01,2026-02-28\n"
+            "2026-01-21,card,Market,-1.25,posted,refund,2026-01-01,2026-02-28\n"
+            "2026-01-22,card,Market,3.00,pending,expense,2026-01-01,2026-02-28\n"
+            "2026-01-23,card,Payment,-4.90,posted,transfer,2026-01-01,2026-02-28\n"
+            "2026-02-02,card,Market,9.00,posted,expense,2026-01-01,2026-02-28\n",
+            encoding="utf-8")
+        recurring = [dict(name="Annual", amount=19.99, category="Other",
+                          status="active", frequency="annual")]
+        options = finance_db.ReportOptions(start=dt.date(2026, 1, 18), end=dt.date(2026, 1, 31),
+                                           cycle_day=17, include_pending=True, as_of=dt.date(2026, 1, 25))
+        with finance_db.session(write=True) as db:
+            rows, coverage = ingest([source], db)
+            for row in rows:
+                classify(row, [dict(pattern="digital", category="One-time digital purchases"),
+                               dict(pattern="market", category="Groceries")])
+            summary(rows, coverage, finance_db.ReportOptions(), recurring)
+            finance_db.save_transactions(db, rows)
+            finance_db.write_rules(db, "recurring", recurring)
+            finance_db.save_report_options(db, options)
+        source.unlink()
+        original = finance_db.DB.read_bytes()
         response = await self.client.get("/api/dashboard")
+        self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertEqual(data["forecast"]["items"][0]["amount"], 1999)
         self.assertEqual(data["forecast"]["annual"], 1999)
-        self.assertEqual(data["review"][0]["amount"], -245)
-        self.assertEqual(data["cycle_day"], 26)
+        self.assertEqual(data["forecast"]["as_of"], "2026-01-25")
+        self.assertEqual(data["coverage"]["card"], [["2026-01-01", "2026-02-28"]])
+        self.assertEqual(data["cycle_day"], 17)
+        self.assertEqual(data["net"], 420)
+        self.assertEqual(data["periods"]["2026-02"]["excluded"], {"transfer": -490})
+        self.assertEqual(data["periods"]["2026-02"]["groceries"], {"market": 175})
+        self.assertEqual(data["review_count"], 1)
+        self.assertIn("Repeat one-time purchase", data["review"][0]["review_reason"])
         self.assertEqual(response.headers["cache-control"], "no-store")
-        download = await self.client.get("/review.csv")
-        self.assertEqual(download.content, review)
-        self.assertIn("attachment", download.headers["content-disposition"])
+        review = await self.client.get("/review.csv")
+        self.assertIn("attachment", review.headers["content-disposition"])
+        flagged = list(csv.DictReader(review.text.splitlines()))
+        self.assertEqual([row["id"] for row in flagged], [data["review"][0]["id"]])
+        self.assertEqual(flagged[0]["sources"], "input.csv")
+        ledger = await self.client.get("/ledger.csv")
+        exported = list(csv.DictReader(ledger.text.splitlines()))
+        self.assertEqual([row["amount_cad"] for row in exported], ["2.45", "-1.25", "3.00", "-4.90"])
+        self.assertEqual(finance_db.DB.read_bytes(), original)
+        self.assertFalse((self.data / "reports").exists())
+
+        # Committed changes must be visible without running the analyzer.
+        with finance_db.session(write=True) as db:
+            finance_db.save_report_options(db, finance_db.ReportOptions())
+            finance_db.write_rules(db, "recurring", [])
+        refreshed = (await self.client.get("/api/dashboard")).json()
+        self.assertIsNone(refreshed["cycle_day"])
+        self.assertEqual(refreshed["forecast"]["annual"], 0)
+        self.assertEqual(refreshed["net"], 1265)
+        self.assertEqual(refreshed["periods"]["2026-01"]["pending"], 300)
+
+    async def test_empty_dashboard_and_retired_snapshot(self):
+        response = await self.client.get("/api/dashboard")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["net"], 0)
+        self.assertEqual(response.json()["review"], [])
+        self.assertEqual((await self.client.get("/snapshot.html")).status_code, 404)
+        self.assertEqual((await self.client.get("/review.csv")).text.count("\n"), 1)
 
     async def test_generated_schema_and_local_docs(self):
         schema = (await self.client.get("/openapi.json")).json()

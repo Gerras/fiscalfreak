@@ -1,18 +1,15 @@
-"""Local-only API and React assets. Reports remain available as offline snapshots."""
-import csv
-import json
+"""Local-only SQLite API and React assets."""
 import sqlite3
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 import finance_db
-from analyze import cents
+from analyze import cents, csv_text, read_report
 from monthly import planner_snapshot
-from serve_dashboard import REPORTS
 from .local_docs import install_docs
 from .schemas import ApiError, Dashboard, MonthlyData, MonthlyPlan, MonthlyUpdate, Revision, SavingsData
 
@@ -77,18 +74,15 @@ WRITE_ERRORS = {
 @app.get("/api/dashboard", operation_id="getDashboard", responses=READ_ERRORS)
 def dashboard() -> Dashboard:
     """Read the selected report range, including estimated cycles and pending policy."""
-    report = json.loads((REPORTS / "summary.json").read_text(encoding="utf-8"))
+    with finance_db.session() as db:
+        report, review, _ = read_report(db)
     for item in report["forecast"]["items"]:
-        # The original summary stores the recurring register in dollars.
+        # Rule exports use dollars. All API monetary values are integer cents.
         item["amount"] = cents(item["amount"])
-    with (REPORTS / "review.csv").open(encoding="utf-8-sig", newline="") as stream:
-        report["review"] = [
-            dict(id=row["id"], date=row["date"], description=row["description"],
-                 amount=cents(row["amount_cad"]), review_reason=row["review_reason"])
-            for row in csv.DictReader(stream)
-        ]
-    if len(report["review"]) != report["review_count"]:
-        raise HTTPException(503, "Report refresh in progress. Try again.")
+    report["review"] = [
+        {key: row[key] for key in ("id", "date", "description", "amount", "review_reason")}
+        for row in review
+    ]
     return Dashboard.model_validate(report)
 
 
@@ -138,13 +132,12 @@ def index():
     return FileResponse(DIST / "index.html")
 
 
-@app.get("/snapshot.html", include_in_schema=False)
-def snapshot():
-    return FileResponse(REPORTS / "dashboard.html")
-
-
 @app.get("/ledger.csv", include_in_schema=False)
 @app.get("/review.csv", include_in_schema=False)
 def download(request: Request):
     filename = request.url.path[1:]
-    return FileResponse(REPORTS / filename, media_type="text/csv", filename=filename)
+    with finance_db.session() as db:
+        _, review, ledger = read_report(db, with_sources=True)
+    rows = review if filename == "review.csv" else ledger
+    return Response(csv_text(rows), media_type="text/csv",
+                    headers={"Content-Disposition": f'attachment; filename="{filename}"'})

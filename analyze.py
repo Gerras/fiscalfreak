@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Local household ledger, deterministic categorization, and offline reports."""
-import argparse, base64, calendar, collections, csv, datetime as dt, hashlib, html, json, re
+"""Local household ledger, deterministic categorization, and spending reports."""
+import argparse, calendar, collections, csv, datetime as dt, hashlib, io, json, re
 import sqlite3
 from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import finance_db
-from monthly import planner_inputs, planner_snapshot
+from monthly import planner_inputs
 
-from settings import DATA_DIR, ROOT
+from settings import DATA_DIR
 D = dt.date.fromisoformat
 def cents(x):
     return int((Decimal(str(x).replace(',', '').replace('$','').strip()) * 100).quantize(Decimal('1')))
@@ -16,8 +16,6 @@ def money(x):
     return ('−' if x < 0 else '') + f'${abs(x)/100:,.2f}'
 def norm(s):
     return ' '.join(s.lower().strip().split())
-def esc(x):
-    return html.escape(str(x), quote=True)
 def shift(y,m,n):
     v=y*12+m-1+n
     return divmod(v,12)[0],divmod(v,12)[1]+1
@@ -120,11 +118,17 @@ def covered(intervals,start,end):
         next_day=max(next_day,b+dt.timedelta(days=1))
         if next_day>end:return True
     return False
-def csvout(path,rows):
-    fields=['id','date','account','description','merchant','category','kind','amount_cad','status','included','period','sources','duplicate_flag','review_reason']
-    with path.open('w',encoding='utf-8',newline='') as f:
-        w=csv.DictWriter(f,fieldnames=fields,extrasaction='ignore');w.writeheader()
-        for row in rows:w.writerow(dict(row,amount_cad=f'{row["amount"]/100:.2f}'))
+def csv_text(rows):
+    fields = ['id', 'date', 'account', 'description', 'merchant', 'category', 'kind',
+              'amount_cad', 'status', 'included', 'period', 'sources', 'duplicate_flag', 'review_reason']
+    stream = io.StringIO(newline='')
+    writer = csv.DictWriter(stream, fieldnames=fields, extrasaction='ignore')
+    writer.writeheader()
+    for row in rows:
+        writer.writerow(dict(row, amount_cad=f'{row["amount"]/100:.2f}'))
+    return stream.getvalue()
+
+
 def recurring_forecast(rec,asof):
     monthly=annual=ending=0
     out=[]
@@ -193,7 +197,8 @@ def summary(rows,coverage,args,rec):
         a,b=D(d['start']),D(d['end'])
         d['complete']=bool(coverage) and all(covered(i,a,b) for i in coverage.values()) and (not args.start or args.start<=a) and (not args.end or args.end>=b)
         assert d['total']==sum(d['categories'].values())==d['charges']+d['refunds']
-    out,monthly,annual,ending=recurring_forecast(rec,args.as_of)
+    as_of = args.as_of or dt.date.today()
+    out,monthly,annual,ending=recurring_forecast(rec,as_of)
     # Keep explicit budget distinct from observed merchant totals. Certain annual entries
     # lack a reliable transaction match and should remain blank, not falsely report zero.
     for item in out:
@@ -202,7 +207,7 @@ def summary(rows,coverage,args,rec):
     quarterly = sum(cents(item['amount']) for item in out
                     if item['forecast_active'] and item['frequency'] == 'quarterly')
     forecast = dict(
-        as_of=args.as_of.isoformat(), monthly=monthly, quarterly=quarterly, annual=annual,
+        as_of=as_of.isoformat(), monthly=monthly, quarterly=quarterly, annual=annual,
         annual_monthly_equivalent=round(annual / 12),
         quarterly_monthly_equivalent=round(quarterly / 3),
         ending_monthly=ending, monthly_after_ending=monthly-ending, items=out
@@ -214,245 +219,41 @@ def summary(rows,coverage,args,rec):
                 coverage={k:[[a.isoformat(),b.isoformat()] for a,b in v] for k,v in coverage.items()},
                 review_count=len(review), cycle_day=args.cycle_day, net=totals['net']), review
 
-def dashboard(s,review,path,imports=DATA_DIR/'imports', *, history=None, savings_plan=None):
-    if history is None and savings_plan is None:
-        with finance_db.session() as db:
-            history = planner_inputs(imports, db)
-            savings_plan = finance_db.read_savings(db)
-    p=s['periods']; f=s['forecast']; keys=list(p); cats=sorted({c for d in p.values() for c in d['categories']}); latest=p[keys[-1]] if keys else {'categories':{},'groceries':{},'total':0}
-    def table(head, rows, statuses=None):
-        header = ''.join(f'<th>{esc(x)}</th>' for x in head)
-        body = []
-        for index, row in enumerate(rows):
-            status = f' data-status="{esc(statuses[index])}"' if statuses is not None else ''
-            cells = ''.join(f'<td>{esc(x)}</td>' for x in row)
-            body.append(f'<tr{status}>{cells}</tr>')
-        return f'<table><thead><tr>{header}</tr></thead><tbody>{"".join(body)}</tbody></table>'
-    def bar(label,num,maxi):
-        return f'<div class="barrow"><span>{esc(label)}</span><div class="track"><div class="bar" style="width:{max(0,min(100,num/max(1,maxi)*100)):.2f}%"></div></div><b>{money(num)}</b></div>'
-    def card(label,value,detail=''):
-        return f'<article><small>{esc(label)}</small><strong>{esc(value)}</strong><p>{esc(detail)}</p></article>'
-    def change(k,c):
-        idx=keys.index(k)
-        if idx==0:return '—'
-        prev=keys[idx-1]; a,b=p[prev],p[k]
-        if not a['complete'] or not b['complete'] or shift(int(prev[:4]),int(prev[5:]),1)!=(int(k[:4]),int(k[5:])):return '—'
-        x,y=a['categories'].get(c,0),b['categories'].get(c,0); delta=y-x
-        return f'{money(delta)} ({(delta/x)*100:+.1f}%)' if x>0 else money(delta)
-    def mrows():
-        for k,d in p.items():
-            yield [k,d['start']+' – '+d['end'],'Complete' if d['complete'] else 'Partial / unverified',money(d['charges']),money(d['refunds']),money(d['total']),money(d['pending'])]
-    top='<div class="cards">'+card('Latest period net spending',money(latest['total']),keys[-1] if keys else 'No transactions')+card('Groceries',money(latest['categories'].get('Groceries',0)),'Latest period')+card('Recurring budget',money(f['monthly_equivalent']),'Including quarterly and annual costs · '+f['as_of'])+card('Review queue',str(s['review_count']),'Review CSV')+'</div>'
-    monthchart=''.join(bar(k+(' · partial' if not d['complete'] else ''),d['total'],max([x['total'] for x in p.values()] or [1])) for k,d in p.items())
-    categorytable=table(['Category',*keys,'Latest MoM change'],[[c,*[money(p[k]['categories'].get(c,0)) for k in keys],change(keys[-1],c) if keys else '—'] for c in cats])
-    grocerytable=table(['Store',*keys],[[c,*[money(p[k]['groceries'].get(c,0)) for k in keys]] for c in sorted({c for d in p.values() for c in d['groceries']})])
-    catbar=''.join(bar(c,v,max(latest['categories'].values(),default=1)) for c,v in sorted(latest['categories'].items(),key=lambda kv:-kv[1]))
-    recrows=[[r['name'],r['category'],r['frequency'],money(cents(r['amount'])),r['status'],r.get('renewal_month') or r.get('final_payment') or (str(r.get('billing_day')) if r.get('billing_day') else 'Unknown'),r.get('note','')] for r in f['items']]
-    subrows=[]
-    for r in f['items']:
-        actual=r.get('actual_by_period',{})
-        if r['forecast_active'] and r['frequency']=='monthly':
-            expected=cents(r['amount'])
-            if keys and keys[-1] in actual:
-                v=actual[keys[-1]]; observation='Matches budget' if v==expected else 'Different from budget: '+money(v-expected)
-            elif keys and p[keys[-1]]['complete']:observation='No matched charge in latest complete period; verify'
-            else:observation='No matched charge in latest period / incomplete coverage'
-        elif r['forecast_active']:
-            observation = 'Budgeted ' + r['frequency']
-        else:
-            observation = 'Excluded from forecast'
-        subrows.append([r['name'],money(cents(r['amount'])),r['frequency'],*[money(actual[k]) if k in actual else '—' for k in keys],observation])
-    budget_actual=table(['Service','Budget amount','Frequency',*keys,'Latest observation'],subrows)
-    excluded=table(['Period' ,'Excluded movement','Signed amount'],[[k,t,money(v)] for k,d in p.items() for t,v in d['excluded'].items()])
-    reviewrows=[[r['date'],r['description'],money(r['amount']),r['review_reason']] for r in reversed(review)]
-    mode='Estimated statement cycles; transaction dates' if s['cycle_day'] else 'Calendar months · transaction dates'
-    doc='''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FiscalFreak</title><style>
-    :root{color-scheme:light;--ink:#172d2a;--line:#dce5e1;--accent:#217b69}*{box-sizing:border-box}body{margin:0;background:#f1f5f3;font:15px system-ui,sans-serif;color:var(--ink)}main{max-width:1180px;margin:auto;padding:28px}header{margin-bottom:24px}h1{font-size:32px;letter-spacing:-1px;margin:0}h2{font-size:20px;margin:0 0 15px}p{color:#52625e}section,article{background:white;border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:16px}.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}article{margin:0 0 16px}article strong{display:block;font-size:29px;margin-top:8px}article small,p{color:#53645f}article p{margin-bottom:0}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;font-size:14px;text-align:left}td,th{padding:9px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#f0f6f3;white-space:nowrap}td:not(:first-child){font-variant-numeric:tabular-nums}.barrow{display:grid;grid-template-columns:minmax(140px,1fr) 3fr 110px;align-items:center;gap:12px;margin:10px 0}.track{height:16px;background:#e9efed;border-radius:5px;overflow:hidden}.bar{height:100%;background:var(--accent);border-radius:5px}.barrow b{text-align:right}a{color:#177765}.muted{font-size:13px}@media(max-width:600px){main{padding:14px}.barrow{grid-template-columns:100px 1fr 85px;gap:7px;font-size:12px}}@media print{body{background:white}section{break-inside:avoid}}
-    .tabs {
-        display:flex;
-        gap:4px;
-        padding:5px;
-        margin-bottom:16px;
-        background:#dfe9e5;
-        border-radius:12px;
-        overflow-x:auto;
-        position:sticky;
-        top:0;
-        z-index:1;
-    }
-    .tabs a {
-        flex:1 0 auto;
-        text-align:center;
-        font-weight:600;
-        padding:11px 16px;
-        border-radius:8px;
-        text-decoration:none;
-        color:#31574f;
-    }
-    .tabs a:hover {background:#eef5f2}
-    .tabs a[aria-selected="true"] {background:#176857;color:white}
-    .tabs a:focus-visible, summary:focus-visible {outline:2px solid #103f35;outline-offset:2px}
-    [role="tabpanel"] {scroll-margin-top:72px}
-    summary {font-weight:600;cursor:pointer;color:#176857}
-    details[open] summary {margin-bottom:16px}
-    .review-description {display:block;margin:4px 0 12px;font-size:14px;line-height:1.6;font-weight:400;color:#52625e}
-    summary .review-description {margin-bottom:0}
-    .scroll {max-height:60vh}
-    th {position:sticky;top:0}
-    .cards article {min-width:0}
-    .status-filter {display:flex;align-items:center;gap:10px;margin:18px 0 12px;font-weight:600}
-    .status-filter select {padding:8px 12px;border:1px solid #a8bcb5;border-radius:8px;
-        color:var(--ink);background:white;font:inherit;cursor:pointer}
-    @media(max-width:600px) {
-        .cards {grid-template-columns:repeat(2,minmax(0,1fr))}
-        .cards article {padding:12px;margin:0 0 12px}
-        .cards strong {font-size:clamp(18px,5vw,24px)}
-        .cards p {font-size:13px}
-        .tabs a {padding:10px 12px}
-        section {padding:14px}
-    }
-    @media print {
-        .tabs {display:none}
-        [role="tabpanel"][hidden] {display:block}
-        .scroll {max-height:none;overflow:visible}
-        th {position:static}
-    }
-    .wordmark{display:flex;align-items:center;gap:12px}.wordmark h1{letter-spacing:-1.5px;font-weight:800}.wordmark span{color:var(--accent)}.wordmark p{font-size:13px;margin:3px 0 0}
-    </style><main><header>'''
-    logo = base64.b64encode((ROOT / "frontend/public/assets/fiscalfreak.png").read_bytes()).decode("ascii")
-    doc += f'''<div class="wordmark">
-    <img id="brand-icon" alt="" src="data:image/png;base64,{logo}" width="60" height="60">
-    <div><h1>Fiscal<span>Freak</span></h1><p>Get weirdly into your finances.</p></div></div>'''
-    doc+=f'<p>{esc(mode)} · CAD · private local report</p></header>'+top
-    def sec(title,body):return '<section><h2>'+esc(title)+'</h2>'+body+'</section>'
-    def scroll(t):return '<div class="scroll">'+t+'</div>'
-    overview = sec('Monthly spending',monthchart+scroll(table(['Period','Dates','Coverage','Purchases','Refunds','Net spending','Pending excluded'],mrows()))+'<p class="muted">Partial periods are not compared against complete months. Coverage is inferred from export filters or observed date ranges.</p>')
-    categories = sec('Category trends',scroll(categorytable))
-    categories += '<section><details><summary>Spending by category · latest period</summary>'+catbar+'</details></section>'
-    subscriptions = sum(cents(r['amount']) for r in f['items']
-                        if r['forecast_active'] and r['frequency'] == 'monthly'
-                        and r['category'] == 'Subscriptions')
-    costs = (
-        f'<p>Monthly subscriptions <b>{money(subscriptions)}</b> · '
-        f'Other monthly services <b>{money(f["monthly"]-subscriptions)}</b></p>'
-        f'<p>Monthly bills <b>{money(f["monthly"])}</b> · '
-        f'Quarterly costs <b>{money(f["quarterly"])}</b> · '
-        f'Annual costs <b>{money(f["annual"])}</b></p>'
-        f'<p>Monthly equivalent <b>{money(f["monthly_equivalent"])}</b> '
-        f'including {money(f["quarterly_monthly_equivalent"])} for quarterly purchases '
-        f'and {money(f["annual_monthly_equivalent"])} for annual renewals.</p>'
-    )
-    if f['ending_monthly']:
-        costs += f'<p>Monthly after planned endings <b>{money(f["monthly_equivalent"]-f["ending_monthly"])}</b></p>'
-    statuses = [r['status'] for r in f['items']]
-    options = ''.join(f'<option value="{esc(status)}">{esc(status.capitalize())}</option>'
-                      for status in sorted(set(statuses)))
-    status_filter = ('<label class="status-filter" hidden>Status '
-                     '<select id="budget-status"><option value="">All statuses</option>'
-                     + options + '</select></label>')
-    register = table(['Service','Category','Frequency','Amount','Status','Billing / renewal','Notes'],
-                     recrows, statuses)
-    actuals = sec('Recurring actuals vs budget',scroll(budget_actual)+'<p class="muted">Only matched merchant charges are shown; a dash is not proof of cancellation. Historical amounts are preserved.</p>')
-    review_panel = sec('Needs review', '<p><a href="review.csv">Review CSV</a> · <a href="ledger.csv">Full ledger CSV</a></p>'
-                       + '<p class="review-description">These transactions need a second look. Check the Reason column for possible duplicates, unclear categories or charges from cancelled subscriptions.</p>'
-                       + scroll(table(['Date','Merchant','Amount','Reason'],reviewrows)))
-    review_panel += '<h2>Data Quality &amp; Reconciliation</h2>'
-    coverage_rows = [[account, ', '.join(f'{start} – {end}' for start, end in sorted(intervals))]
-                     for account, intervals in sorted(s['coverage'].items())]
-    review_panel += (
-        '<section><details><summary>Coverage by account'
-        '<span class="review-description">See which dates your imports cover for each account. If a file has no date range, we use its first and last transactions, so a gap may simply mean there was no activity.</span></summary>'
-        + scroll(table(['Account', 'Export ranges or observed dates'], coverage_rows))
-        + '</details></section>'
-        '<section><details><summary>Excluded movements'
-        '<span class="review-description">These totals show what we left out of net spending each period, including income, rewards and transfers. We exclude credit card payments so each purchase counts only once.</span></summary>'
-        + scroll(excluded) + '</details></section>'
-    )
-    tabs = [
-        ('overview', 'Overview', overview),
-        ('categories', 'Categories', categories),
-        ('groceries', 'Groceries', sec('Groceries by merchant', scroll(grocerytable))),
-        ('budget', 'Recurring budget', sec('Recurring forecast', costs + status_filter + scroll(register))),
-        ('actuals', 'Actuals vs budget', actuals),
-    ]
-    if history:
-        monthly = (ROOT / 'monthly.html').read_text(encoding='utf-8')
-        data = json.dumps(history).replace('<', r'\u003c')
-        tabs.append(('monthly', 'Monthly', monthly.replace('HISTORY_JSON', data)))
-    if savings_plan:
-        savings = (ROOT / 'savings.html').read_text(encoding='utf-8')
-        snapshot = json.dumps(savings_plan).replace('<', r'\u003c')
-        tabs.append(('savings', 'Savings & Investments', savings.replace('SAVINGS_JSON', snapshot)))
-    tabs.append(('review', f'Review ({len(review)})', review_panel))
-    doc += '<nav class="tabs" aria-label="Dashboard sections">'
-    for key, label, _ in tabs:
-        doc += f'<a id="tab-{key}" href="#{key}" aria-controls="{key}">{esc(label)}</a>'
-    doc += '</nav>'
-    for key, _, content in tabs:
-        doc += f'<div id="{key}" role="tabpanel" aria-labelledby="tab-{key}">{content}</div>'
-    doc += '''</main><script>
-    const favicon = document.createElement("link");
-    favicon.rel = "icon";
-    favicon.href = document.getElementById("brand-icon").src;
-    document.head.append(favicon);
-    const statusFilter = document.getElementById("budget-status");
-    const budgetRows = document.querySelectorAll("#budget tbody tr");
-    function filterBudget() {
-        for (const row of budgetRows) {
-            row.hidden = Boolean(statusFilter.value && row.dataset.status !== statusFilter.value);
-        }
-    }
-    statusFilter.closest("label").hidden = false;
-    statusFilter.addEventListener("change", filterBudget);
-    window.addEventListener("pageshow", filterBudget);
-    filterBudget();
 
-    const nav = document.querySelector(".tabs");
-    const tabs = [...nav.querySelectorAll("a")];
-    nav.setAttribute("role", "tablist");
-    function selectTab() {
-        const selected = tabs.find(tab => tab.hash === location.hash) || tabs[0];
-        for (const tab of tabs) {
-            const active = tab === selected;
-            tab.setAttribute("role", "tab");
-            tab.setAttribute("aria-selected", String(active));
-            tab.tabIndex = active ? 0 : -1;
-            document.getElementById(tab.getAttribute("aria-controls")).hidden = !active;
-        }
-        selected.scrollIntoView({block: "nearest", inline: "nearest"});
-    }
-    nav.addEventListener("click", event => {
-        const tab = event.target.closest("a");
-        if (!tab || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        if (location.hash !== tab.hash) history.pushState(null, "", tab.hash);
-        selectTab();
-    });
-    nav.addEventListener("keydown", event => {
-        const index = tabs.indexOf(event.target);
-        const moves = {
-            ArrowLeft: (index + tabs.length - 1) % tabs.length,
-            ArrowRight: (index + 1) % tabs.length,
-            Home: 0, End: tabs.length - 1, " ": index
-        };
-        if (!Object.hasOwn(moves, event.key)) return;
-        event.preventDefault();
-        const next = tabs[moves[event.key]];
-        next.focus();
-        next.click();
-    });
-    window.addEventListener("hashchange", selectTab);
-    selectTab();
-    </script></html>'''
-    path.write_text(doc,encoding='utf-8')
+def build_report(rows, coverage, options, recurring):
+    # Repeat-charge checks need the full ledger, even for a filtered view.
+    result, review = summary(rows, coverage, options, recurring)
+    selected = [row for row in rows if (not options.start or D(row['date']) >= options.start)
+                and (not options.end or D(row['date']) <= options.end)]
+    return result, review, selected
+
+
+def read_report(db, *, with_sources=False):
+    """Build reports from one SQLite read transaction without opening exports or writing files."""
+    rows, coverage = finance_db.read_ledger(db, with_sources=with_sources)
+    return build_report(rows, coverage, finance_db.read_report_options(db),
+                        finance_db.read_rules(db, "recurring"))
+
+
+def write_reports(output, result, review, selected):
+    output.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output) as folder:
+        stage = Path(folder)
+        for name, rows in (('ledger.csv', selected), ('review.csv', review)):
+            (stage / name).write_text(csv_text(rows), encoding='utf-8', newline='')
+        (stage / 'summary.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
+        for name in ('ledger.csv', 'review.csv', 'summary.json'):
+            (stage / name).replace(output / name)
+    return len(selected), len(review), result["net"]
+
 
 def analyze(db, args=None, *, migrate=False, reports_only=False):
-    if migrate or reports_only:
-        args = argparse.Namespace(imports=DATA_DIR / 'imports', output=DATA_DIR / 'reports',
-                                  start=None, end=None, cycle_day=None,
-                                  include_pending=False, as_of=dt.date.today())
-    intake = args.imports.resolve() == (DATA_DIR / 'imports').resolve()
-    paths = [] if reports_only else sorted(args.imports.glob('*.csv'))
+    if reports_only:
+        return write_reports(DATA_DIR / 'reports', *read_report(db, with_sources=True))
+
+    imports = DATA_DIR / 'imports' if migrate else args.imports
+    intake = imports.resolve() == (DATA_DIR / 'imports').resolve()
+    paths = sorted(imports.glob('*.csv'))
     if paths and intake and db.execute("SELECT 1 FROM exports WHERE name=?", (finance_db.DEMO_EXPORT,)).fetchone():
         raise ValueError("Use a separate data directory for personal imports and demo data.")
     if not paths and not intake:
@@ -462,35 +263,24 @@ def analyze(db, args=None, *, migrate=False, reports_only=False):
     recurring = finance_db.read_rules(db, "recurring")
     for row in rows:
         classify(row, rules)
-    if intake and not reports_only:
-        # Store all transactions with canonical calendar periods and default pending policy.
-        full = argparse.Namespace(start=None, end=None, cycle_day=None, include_pending=False,
-                                  as_of=args.as_of)
-        summary(rows, coverage, full, recurring)
+    if intake:
+        # Keep canonical transactions independent of the selected report window.
+        summary(rows, coverage, finance_db.ReportOptions(), recurring)
         finance_db.save_transactions(db, rows)
-    history = planner_snapshot(db) if reports_only else planner_inputs(args.imports, db, refresh=intake)
+        planner_inputs(imports, db, refresh=True)
     if migrate:
         return
-    result, review = summary(rows, coverage, args, recurring)
-    selected = [row for row in rows if (not args.start or D(row['date']) >= args.start)
-                and (not args.end or D(row['date']) <= args.end)]
-    args.output.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=args.output) as folder:
-        stage = Path(folder)
-        csvout(stage / 'ledger.csv', selected)
-        csvout(stage / 'review.csv', review)
-        (stage / 'summary.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
-        dashboard(result, review, stage / 'dashboard.html', args.imports,
-                  history=history, savings_plan=finance_db.read_savings(db))
-        for name in ('ledger.csv', 'review.csv', 'summary.json', 'dashboard.html'):
-            (stage / name).replace(args.output / name)
-    return len(selected), len(review), result["net"]
+
+    options = finance_db.ReportOptions(args.start, args.end, args.cycle_day, args.include_pending, args.as_of)
+    if intake and args.output.resolve() == (DATA_DIR / 'reports').resolve():
+        finance_db.save_report_options(db, options)
+    return write_reports(args.output, *build_report(rows, coverage, options, recurring))
 
 
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--imports',type=Path,default=DATA_DIR/'imports');ap.add_argument('--output',type=Path,default=DATA_DIR/'reports')
-    ap.add_argument('--start',type=D);ap.add_argument('--end',type=D);ap.add_argument('--cycle-day',type=int,choices=range(1,29));ap.add_argument('--as-of',type=D,default=dt.date.today());ap.add_argument('--include-pending',action='store_true')
+    ap.add_argument('--start',type=D);ap.add_argument('--end',type=D);ap.add_argument('--cycle-day',type=int,choices=range(1,29));ap.add_argument('--as-of',type=D);ap.add_argument('--include-pending',action='store_true')
     a = ap.parse_args()
     if a.start and a.end and a.start > a.end:
         ap.error('start must not follow end')

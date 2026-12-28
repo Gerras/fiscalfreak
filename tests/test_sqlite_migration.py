@@ -18,12 +18,8 @@ class MigrationTests(unittest.TestCase):
         self.addCleanup(work.cleanup)
         self.root = Path(work.name)
         project = Path(__file__).resolve().parents[1]
-        for pattern in ("*.py", "*.html"):
-            for source in project.glob(pattern):
-                shutil.copy2(source, self.root)
-        logo = Path("frontend/public/assets/fiscalfreak.png")
-        (self.root / logo).parent.mkdir(parents=True)
-        shutil.copy2(project / logo, self.root / logo)
+        for source in project.glob("*.py"):
+            shutil.copy2(source, self.root)
         (self.root / "config").mkdir()
         shutil.copy2(project / "config/household.example.json", self.root / "config")
         config = self.root / "data/config"
@@ -72,15 +68,17 @@ class MigrationTests(unittest.TestCase):
         self.assertTrue(self.db.is_file())
         (self.root / "data/config/merchants.json").write_text("[]", encoding="utf-8")
         self.cli("analyze.py")
-        snapshot = (self.root / "data/reports/dashboard.html").read_text(encoding="utf-8")
-        self.assertIn("<title>FiscalFreak</title>", snapshot)
-        self.assertIn('src="data:image/png;base64,', snapshot)
+        self.assertFalse((self.root / "data/reports/dashboard.html").exists())
         before = self.ledger()
         self.assertEqual([r["category"] for r in before], ["Groceries", "Shopping"])
         (self.imports / "second.csv").write_text(
             self.header + "2026-11-01,card,shop,1.25,posted,expense\n", encoding="utf-8")
         self.cli("analyze.py", "--start", "2026-11-02")
-        self.assertEqual(len(self.ledger()), 1)
+        filtered = self.ledger()
+        self.assertEqual(len(filtered), 1)
+        self.cli("analyze.py", "--output", str(self.root / "separate"))
+        self.cli("finance_db.py", "reports")
+        self.assertEqual(self.ledger(), filtered)
         self.cli("analyze.py")
         after = self.ledger()
         self.assertEqual([r["id"] for r in before], [r["id"] for r in after])
