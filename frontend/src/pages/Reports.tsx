@@ -1,7 +1,7 @@
 import { lazy, Suspense, useMemo } from 'react'
 import { Download } from 'lucide-react'
 import type { Dashboard, Forecast, RecurringItem } from '../api/generated'
-import { Card, DataTable, Details, StatusBadge, inputClass } from '../components/ui'
+import { Card, DataTable, Details, Select, StatusBadge } from '../components/ui'
 import { RankedBarList } from '../components/RankedBarList'
 import { money, monthLabel, periodChange } from '../utils'
 import { spendingLink } from './urlFilters'
@@ -42,7 +42,7 @@ export function Overview({ data, active, openSpending }: ReportProps & { active:
           <span className="whitespace-nowrap"><StatusBadge status={p.complete ? 'Complete' : 'Partial / unverified'} /></span>,
           money(p.charges), money(p.refunds), <strong>{money(p.total)}</strong>, money(p.pending),
         ])} />
-      <p className="mt-4 text-sm text-muted">Coverage is inferred from export filters or observed dates. Only consecutive complete periods are compared.</p>
+      <p className="mt-4 text-sm text-muted">Coverage is inferred from export filters or observed dates. Spending comparisons can include partial periods.</p>
     </Card>
   )
 }
@@ -122,10 +122,10 @@ export function Recurring({ forecast, active }: { forecast: Forecast; active: bo
       <Card title="Recurring services" actions={
         <label className="flex items-center gap-2 text-sm font-medium">
           Status
-          <select className={inputClass} id="budget-status" value={filter} onChange={event => change({ status: event.target.value })}>
+          <Select id="budget-status" value={filter} onChange={event => change({ status: event.target.value })}>
             <option value="">All statuses</option>
             {statuses.map(status => <option key={status} value={status}>{status[0].toUpperCase() + status.slice(1)}</option>)}
-          </select>
+          </Select>
         </label>
       }>
         <DataTable headers={['Service', 'Category', 'Frequency', 'Amount', 'Status', 'Billing / renewal', 'Notes']}

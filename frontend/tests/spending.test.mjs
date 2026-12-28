@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { dailyAmounts, filterTransactions, largestPurchase, sortTransactions } from '../src/pages/spendingMetrics.ts'
+import { breakdownAmounts, dailyAmounts, filterTransactions, largestPurchase, selectDay, sortTransactions, spendingStats } from '../src/pages/spendingMetrics.ts'
 import { periodChange } from '../src/utils.ts'
 
 const rows = [
@@ -43,6 +43,52 @@ test('all filters combine, search covers the statement description and merchant,
   assert.deepEqual(filterTransactions(rows, { search: 'sHoP' }), [rows[2]])
 })
 
+test('selecting a day drops only incompatible category and merchant filters', () => {
+  const day = rows[0].date
+  const filters = { category: 'Dining', merchant: 'Cafe', day: '', account: '', search: '' }
+  const select = (data, date = day) => selectDay(data, filters, date)
+  const both = { day, category: 'Dining', merchant: 'Cafe' }
+  assert.deepEqual(select(rows), both)
+  assert.deepEqual(select(rows, rows[2].date), { day: rows[2].date, category: '', merchant: '' })
+  const sameCategory = { ...rows[0], merchant: 'Bistro' }
+  const sameMerchant = { ...rows[0], category: 'Groceries' }
+  assert.deepEqual(select([sameCategory]), { ...both, merchant: '' })
+  assert.deepEqual(select([sameMerchant]), { ...both, category: '' })
+  assert.deepEqual(select([sameCategory, sameMerchant]), { ...both, merchant: '' })
+  assert.deepEqual(selectDay(rows, { ...filters, day }, ''), { ...both, day: '' })
+  assert.deepEqual(selectDay([...rows, { ...sameCategory, account: 'cash' }], { ...filters, account: 'cash' }, day),
+    { ...both, merchant: '' })
+})
+
+test('categories and merchants narrow one another and keep alternatives in their own list', () => {
+  const purchases = [
+    ...rows,
+    { ...rows[0], merchant: 'Shop', amount: 300 },
+    { ...rows[0], merchant: 'Shop', amount: -100 },
+    { ...rows[0], merchant: 'Station', category: 'Fuel' },
+  ]
+  const both = { category: 'Dining', merchant: 'Shop', account: '', day: '', search: '' }
+  assert.deepEqual(breakdownAmounts(purchases, both, 'merchant'), { Cafe: 850, Shop: 200 })
+  assert.deepEqual(breakdownAmounts(purchases, both, 'category'), { Dining: 200, Clothing: -1150 })
+  for (const field of ['category', 'merchant']) {
+    const choices = breakdownAmounts(purchases, { ...both, [field]: '' }, field)
+    for (const value of Object.keys(choices)) {
+      assert(filterTransactions(purchases, { ...both, [field]: value }).length > 0)
+    }
+  }
+  assert.deepEqual(breakdownAmounts(purchases, { ...both, merchant: '' }, 'category'),
+    { Dining: 1050, Clothing: -1150, Fuel: 425 })
+})
+
+test('breakdowns honor the other transaction filters and retain zero-net matches', () => {
+  const purchases = [...rows, { ...rows[0], amount: -850 }]
+  const filters = { category: '', merchant: '', account: '', day: '', search: '' }
+  for (const condition of [{ day: rows[0].date }, { account: 'card' }, { search: '#334' }]) {
+    assert.deepEqual(breakdownAmounts(purchases, { ...filters, ...condition }, 'merchant'), { Cafe: 0 })
+  }
+  assert.deepEqual(breakdownAmounts(purchases, { ...filters, search: 'unmatched' }, 'category'), {})
+})
+
 test('sorting uses numeric signed amounts and preserves row order on ties without mutating the source', () => {
   assert.deepEqual(sortTransactions(rows, 4, 'ascending').map(row => row.id), ['c', 'a', 'b'])
   assert.deepEqual(sortTransactions(rows, 0, 'descending').map(row => row.id), ['c', 'a', 'b'])
@@ -50,7 +96,44 @@ test('sorting uses numeric signed amounts and preserves row order on ties withou
   assert.deepEqual(rows.map(row => row.id), ['a', 'b', 'c'])
 })
 
-test('comparisons use the previous calendar key across years and require complete consecutive periods', () => {
+test('daily average uses elapsed calendar days and comparison starts only after local month end', () => {
+  const periods = {
+    '2023-12': { total: 2400, complete: false },
+    '2024-01': { start: '2024-01-01', end: '2024-01-31', total: 3100, complete: true },
+  }
+  const days = dailyAmounts(periods['2024-01'], [
+    { date: '2024-01-01', amount: 1200 },
+    { date: '2024-01-04', amount: -200 },
+    { date: '2024-01-31', amount: 2100 },
+  ])
+  const stats = (date, loaded = true) => spendingStats(periods, '2024-01', date, days, loaded)
+  assert.equal(stats('2024-01-01', false).average, null)
+  assert.equal(stats('2024-01-01').average, 1200)
+  assert.equal(stats('2024-01-04').average, 250)
+  assert.equal(stats('2024-01-05').average, 200)
+  assert.equal(stats('2024-01-31').comparison, null)
+  assert.deepEqual(stats('2024-02-01').comparison, {
+    previous: '2023-12', cents: 700, percent: '+29.2%', partial: true,
+  })
+})
+
+test('Spending compares partial months of unequal length by total and skips gaps', () => {
+  const periods = {
+    '2024-01': { total: 3100, complete: false },
+    '2024-02': { start: '2024-02-01', end: '2024-02-29', total: 2900, complete: false },
+  }
+  const days = dailyAmounts(periods['2024-02'], [])
+  const stats = () => spendingStats(periods, '2024-02', '2024-03-01', days, false)
+  assert.equal(stats().average, 100)
+  assert.deepEqual(stats().comparison, {
+    previous: '2024-01', cents: -200, percent: '-6.5%', partial: true,
+  })
+  delete periods['2024-01']
+  assert.equal(stats().comparison, null)
+  assert.equal(stats().open, false)
+})
+
+test('category comparisons use the previous calendar key across years and require complete consecutive periods', () => {
   const periods = {
     '2025-12': { complete: true, total: 1000 },
     '2026-01': { complete: true, total: 750 },
