@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { restoreBudgetStatus, saveBudgetStatus } from '../src/pages/budgetStatus.ts'
+
+const statuses = ['active', 'cancelled']
+const key = 'fiscalfreak.budget.status'
+
+function browser(t, query = '') {
+  const location = { href: 'https://example.test/?view=compact' + query + '#budget' }
+  const localStorage = new Map()
+  const history = {
+    state: { page: 1 },
+    replaceState(state, _, url) {
+      this.state = state
+      location.href = url.href
+    },
+  }
+  globalThis.window = {
+    location, history,
+    localStorage: {
+      getItem: name => localStorage.get(name),
+      setItem: (name, value) => localStorage.set(name, value),
+      removeItem: name => localStorage.delete(name),
+    },
+  }
+  t.after(() => { delete globalThis.window })
+  return { location, history, localStorage }
+}
+
+test('the URL overrides the saved status and updates the preference', t => {
+  const { localStorage } = browser(t, '&status=active')
+  localStorage.set(key, 'cancelled')
+  assert.equal(restoreBudgetStatus(statuses), 'active')
+  assert.equal(localStorage.get(key), 'active')
+})
+
+test('returning to the budget restores the status and All statuses clears it', t => {
+  const { location, history, localStorage } = browser(t)
+  const initial = location.href
+  saveBudgetStatus('active')
+  assert.equal(location.href, 'https://example.test/?view=compact&status=active#budget')
+  location.href = initial
+  assert.equal(restoreBudgetStatus(statuses), 'active')
+  assert.equal(location.href, 'https://example.test/?view=compact&status=active#budget')
+  saveBudgetStatus('')
+  assert.equal(location.href, initial)
+  assert.deepEqual(history.state, { page: 1 })
+  assert.equal(localStorage.has(key), false)
+  assert.equal(restoreBudgetStatus(statuses), '')
+})
+
+test('unsupported statuses fall back to a valid preference or All statuses', t => {
+  const { location, localStorage } = browser(t, '&status=unknown')
+  localStorage.set(key, 'cancelled')
+  assert.equal(restoreBudgetStatus(statuses), 'cancelled')
+  assert.equal(location.href, 'https://example.test/?view=compact&status=cancelled#budget')
+  assert.equal(restoreBudgetStatus(['active']), '')
+  assert.equal(location.href, 'https://example.test/?view=compact#budget')
+  assert.equal(localStorage.has(key), false)
+})
+
+test('the URL still works if the browser blocks storage', t => {
+  const { location } = browser(t)
+  Object.defineProperty(window, 'localStorage', {
+    get() { throw new Error('Storage blocked') },
+  })
+  assert.equal(restoreBudgetStatus(statuses), '')
+  saveBudgetStatus('active')
+  assert.equal(location.href, 'https://example.test/?view=compact&status=active#budget')
+  assert.equal(restoreBudgetStatus(statuses), 'active')
+})
