@@ -62,6 +62,23 @@ class ReviewItem(Model):
     review_reason: str
 
 
+class SpendingTransaction(Model):
+    id: str
+    date: str
+    merchant: str
+    description: str
+    category: str
+    account: str
+    amount: int
+    kind: str
+    status: str
+
+
+class SpendingReport(Model):
+    period: str
+    transactions: list[SpendingTransaction]
+
+
 class Dashboard(Model):
     periods: dict[str, Period]
     forecast: Forecast

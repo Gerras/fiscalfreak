@@ -1,44 +1,58 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo } from 'react'
 import { Download } from 'lucide-react'
 import type { Dashboard, Forecast, RecurringItem } from '../api/generated'
-import { Card, DataTable, Details, StatusBadge, inputClass } from '../components/ui'
-import { money } from '../utils'
-import { restoreBudgetStatus, saveBudgetStatus } from './budgetStatus'
+import { Card, DataTable, Details, Select, StatusBadge } from '../components/ui'
+import { RankedBarList } from '../components/RankedBarList'
+import { money, monthLabel, periodChange } from '../utils'
+import { spendingLink } from './urlFilters'
+import { useUrlFilters } from './useUrlFilters'
 
 type ReportProps = { data: Dashboard }
-const SpendingChart = lazy(() => import('../components/SpendingChart'))
+const AmountBarChart = lazy(() => import('../components/AmountBarChart'))
 
-export function Overview({ data, active }: ReportProps & { active: boolean }) {
-  const periods = Object.entries(data.periods)
+export function Overview({ data, active, openSpending }: ReportProps & { active: boolean; openSpending: (month: string) => void }) {
+  const periods = Object.entries(data.periods).sort(([a], [b]) => a.localeCompare(b))
   return (
     <Card title="Monthly spending" actions={<span className="text-sm text-muted">Total for all periods <strong className="ml-1 text-ink">{money(data.net)}</strong></span>}>
-      {active && (
-        <Suspense fallback={<div className="h-56" />}>
-          <SpendingChart periods={data.periods} />
-        </Suspense>
+      {active && periods.length > 0 && (
+        <div className="mb-5">
+          <div className="mb-2 flex flex-wrap gap-4 text-xs text-muted">
+            {periods.some(([, period]) => period.complete) && (
+              <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-brand" />Complete</span>
+            )}
+            {periods.some(([, period]) => !period.complete) && (
+              <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-sm bg-[#73ab9c]" />Partial or unverified coverage</span>
+            )}
+          </div>
+          <Suspense fallback={<div className="h-56" />}>
+            <AmountBarChart points={periods.map(([key, { total, complete }]) => ({ key, total, complete }))}
+              label={monthLabel} select={openSpending} />
+          </Suspense>
+        </div>
       )}
       <DataTable sticky headers={['Period', 'Dates', 'Coverage', 'Purchases', 'Refunds', 'Net spending', 'Pending excluded']}
         numeric={[3, 4, 5, 6]} rows={periods.map(([month, p]) => [
-          <span className="whitespace-nowrap">{month}</span>,
+          <a className="whitespace-nowrap" href={spendingLink(month)} aria-label={`View spending for ${monthLabel(month)}`}
+            onClick={event => {
+              if (event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return
+              event.preventDefault()
+              openSpending(month)
+            }}>{month}</a>,
           <span className="whitespace-nowrap">{p.start} – {p.end}</span>,
           <span className="whitespace-nowrap"><StatusBadge status={p.complete ? 'Complete' : 'Partial / unverified'} /></span>,
           money(p.charges), money(p.refunds), <strong>{money(p.total)}</strong>, money(p.pending),
         ])} />
-      <p className="mt-4 text-sm text-muted">Coverage is inferred from export filters or observed dates. Only consecutive complete periods are compared.</p>
+      <p className="mt-4 text-sm text-muted">Coverage is inferred from export filters or observed dates. Spending comparisons can include partial periods.</p>
     </Card>
   )
 }
 
 function categoryChange(data: Dashboard, category: string) {
-  const [current, previous] = Object.keys(data.periods).sort().reverse()
-  if (!current || !previous || !data.periods[current].complete || !data.periods[previous].complete) return '—'
-  const monthIndex = (key: string) => Number(key.slice(0, 4)) * 12 + Number(key.slice(5))
-  if (monthIndex(current) !== monthIndex(previous) + 1) return '—'
-  const before = data.periods[previous].categories[category] ?? 0
-  const change = (data.periods[current].categories[category] ?? 0) - before
-  if (before <= 0) return money(change)
-  const percent = (change / before * 100).toFixed(1)
-  return money(change) + ' (' + (change >= 0 ? '+' : '') + percent + '%)'
+  const current = Object.keys(data.periods).sort().at(-1)
+  if (!current) return '—'
+  const change = periodChange(data.periods, current, period => period.categories[category] ?? 0)
+  if (!change) return '—'
+  return money(change.cents) + (change.percent ? ' (' + change.percent + ')' : '')
 }
 
 function Breakdown({ data, group }: ReportProps & { group: 'categories' | 'groceries' }) {
@@ -58,23 +72,11 @@ function Breakdown({ data, group }: ReportProps & { group: 'categories' | 'groce
 
 export function Categories({ data }: ReportProps) {
   const latest = Object.keys(data.periods).sort().at(-1)
-  const amounts = Object.entries(latest ? data.periods[latest].categories : {}).sort((a, b) => b[1] - a[1])
-  const maximum = Math.max(1, ...amounts.map(([, value]) => value))
   return (
     <>
       <Card title="Category trends"><Breakdown data={data} group="categories" /></Card>
       <Details title="Spending by category · latest period">
-        <div className="space-y-3">
-          {amounts.map(([name, amount]) => (
-            <div key={name} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-sm sm:grid-cols-[1fr_2fr_110px]">
-              <span>{name}</span>
-              <div className="col-span-2 row-start-2 h-2 rounded-full bg-paper sm:col-span-1 sm:row-start-1 sm:col-start-2">
-                <div className="h-full rounded-full bg-brand" style={{ width: Math.max(0, amount / maximum * 100) + '%' }} />
-              </div>
-              <strong className="text-right">{money(amount)}</strong>
-            </div>
-          ))}
-        </div>
+        <RankedBarList amounts={latest ? data.periods[latest].categories : {}} />
       </Details>
     </>
   )
@@ -85,22 +87,9 @@ export function Groceries({ data }: ReportProps) {
 }
 
 export function Recurring({ forecast, active }: { forecast: Forecast; active: boolean }) {
-  const [filter, setFilter] = useState('')
   const statuses = useMemo(() => [...new Set(forecast.items.map(item => item.status))].sort(), [forecast.items])
-  useEffect(() => {
-    if (!active) return
-    const restore = () => {
-      if (window.location.hash === '#budget') setFilter(restoreBudgetStatus(statuses))
-    }
-    restore()
-    window.addEventListener('popstate', restore)
-    return () => window.removeEventListener('popstate', restore)
-  }, [active, statuses])
-
-  function changeFilter(status: string) {
-    setFilter(status)
-    saveBudgetStatus(status)
-  }
+  const { params, change } = useUrlFilters(active, 'status', statuses)
+  const filter = params?.get('status') ?? ''
 
   const subscriptions = forecast.items.filter(item =>
     item.forecast_active && item.frequency === 'monthly' && item.category === 'Subscriptions'
@@ -133,10 +122,10 @@ export function Recurring({ forecast, active }: { forecast: Forecast; active: bo
       <Card title="Recurring services" actions={
         <label className="flex items-center gap-2 text-sm font-medium">
           Status
-          <select className={inputClass} id="budget-status" value={filter} onChange={event => changeFilter(event.target.value)}>
+          <Select id="budget-status" value={filter} onChange={event => change({ status: event.target.value })}>
             <option value="">All statuses</option>
             {statuses.map(status => <option key={status} value={status}>{status[0].toUpperCase() + status.slice(1)}</option>)}
-          </select>
+          </Select>
         </label>
       }>
         <DataTable headers={['Service', 'Category', 'Frequency', 'Amount', 'Status', 'Billing / renewal', 'Notes']}

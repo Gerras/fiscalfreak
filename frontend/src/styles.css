@@ -10,6 +10,8 @@
 }
 
 @layer base {
+  /* Keep the navigation width stable across short and scrollable sections. */
+  html { scrollbar-gutter: stable; }
   body {
     @apply bg-paper text-ink antialiased;
     font-variant-numeric: tabular-nums;
@@ -26,7 +28,7 @@
 
 @media print {
   body { print-color-adjust: exact; }
-  nav, button { display: none !important; }
+  nav, button:not(.print-visible) { display: none !important; }
   [role="tabpanel"][hidden] { display: block !important; }
   .overflow-auto, .overflow-x-auto { max-height: none; overflow: visible; }
   table { font-size: 9pt; }

@@ -166,6 +166,21 @@ def repeat_charge_notes(rows, rec):
                 notes[row['id']] = f"{reason} · {row['merchant']} · check subscription"
     return notes
 
+def is_spending_transaction(row, include_pending):
+    return (row['kind'] in ('expense', 'refund')
+            and (row['status'] == 'posted' or include_pending))
+
+
+def read_spending(db, key):
+    """Use the same cycle boundaries and saved selection as the Overview."""
+    options = finance_db.read_report_options(db)
+    _, start, end = period(D(key + '-01'), options.cycle_day)
+    start = max(start, options.start or start)
+    end = min(end, options.end or end)
+    return [row for row in finance_db.read_transactions(db, start=start, end=end)
+            if is_spending_transaction(row, options.include_pending)]
+
+
 def summary(rows,coverage,args,rec):
     data={}; totals=collections.Counter(); review=[]
     repeat_notes = repeat_charge_notes(rows, rec)
@@ -177,7 +192,7 @@ def summary(rows,coverage,args,rec):
         r['review_reason']=''
         if r['status']=='pending' and not args.include_pending:
             d['pending']+=r['amount'];r['review_reason']='Pending, excluded'
-        elif r['kind'] not in ('expense','refund'):
+        elif not is_spending_transaction(r, args.include_pending):
             d['excluded'][r['kind']]=d['excluded'].get(r['kind'],0)+r['amount']
             if r['kind']=='review':r['review_reason']='Review movement or possible subscription; excluded pending classification'
         else:

@@ -86,6 +86,14 @@ class DashboardAPI(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["net"], 420)
         self.assertEqual(data["periods"]["2026-02"]["excluded"], {"transfer": -490})
         self.assertEqual(data["periods"]["2026-02"]["groceries"], {"market": 175})
+        # The selected window covers only the January portion of the February cycle.
+        spending = (await self.client.get("/api/spending?period=2026-02")).json()
+        self.assertEqual(spending["period"], "2026-02")
+        self.assertEqual([r["amount"] for r in spending["transactions"]], [245, -125, 300])
+        self.assertEqual(spending["transactions"][-1]["status"], "pending")
+        self.assertEqual(sum(r["amount"] for r in spending["transactions"]), data["net"])
+        outside = await self.client.get("/api/spending?period=2026-01")
+        self.assertEqual(outside.json()["transactions"], [])
         self.assertEqual(data["review_count"], 1)
         self.assertIn("Repeat one-time purchase", data["review"][0]["review_reason"])
         self.assertEqual(response.headers["cache-control"], "no-store")
@@ -109,6 +117,57 @@ class DashboardAPI(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(refreshed["forecast"]["annual"], 0)
         self.assertEqual(refreshed["net"], 1265)
         self.assertEqual(refreshed["periods"]["2026-01"]["pending"], 300)
+        january = await self.client.get("/api/spending?period=2026-01")
+        self.assertEqual([r["amount"] for r in january.json()["transactions"]], [245, 245, -125])
+
+    async def test_spending_reconciles_cycles_and_preserves_duplicates(self):
+        from analyze import classify, ingest, summary
+
+        source = self.data / "synthetic.csv"
+        source.write_text(
+            "date,account,merchant,amount,status,kind\n"
+            "2025-12-17,a,Cafe,3.00,posted,expense\n"
+            "2025-12-18,a,Cafe,4.25,posted,expense\n"
+            "2025-12-18,a,Cafe,4.25,posted,expense\n"
+            "2025-12-19,a,Rewards,-2.00,posted,reward\n"
+            "2025-12-20,b,Income,-300.00,posted,income\n"
+            "2025-12-21,b,Unknown,7.99,posted,review\n"
+            "2025-12-22,b,Card payment,100.00,posted,transfer\n"
+            "2026-01-17,b,Store,-11.50,posted,refund\n"
+            "2026-01-18,a,Cafe,1.00,posted,expense\n", encoding="utf-8")
+        with finance_db.session(write=True) as db:
+            rows, coverage = ingest([source], db)
+            for row in rows:
+                classify(row, [dict(pattern="cafe", merchant="Sample Cafe", category="Dining")])
+            summary(rows, coverage, finance_db.ReportOptions(), [])
+            finance_db.save_transactions(db, rows)
+            finance_db.save_report_options(db, finance_db.ReportOptions(cycle_day=17))
+
+        before = finance_db.DB.read_bytes()
+        periods = (await self.client.get("/api/dashboard")).json()["periods"]
+        self.assertEqual(periods["2026-01"]["total"], -300)
+        for period, totals in periods.items():
+            response = await self.client.get("/api/spending", params={"period": period})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers["cache-control"], "no-store")
+            transactions = response.json()["transactions"]
+            self.assertEqual(sum(row["amount"] for row in transactions), totals["total"])
+            if period == "2026-01":
+                self.assertEqual([row["amount"] for row in transactions], [425, 425, -1150])
+                self.assertEqual(len({row["id"] for row in transactions}), 3)
+                self.assertEqual(transactions[0], {
+                    "id": transactions[0]["id"], "date": "2025-12-18", "account": "a",
+                    "merchant": "Sample Cafe", "description": "cafe", "amount": 425,
+                    "category": "Dining", "kind": "expense", "status": "posted",
+                })
+        self.assertEqual(before, finance_db.DB.read_bytes())
+
+    async def test_spending_validates_period_and_handles_empty_month(self):
+        for suffix in ("", "?period=2026-00", "?period=2026-13", "?period=2026-2", "?period=2026-01-01"):
+            response = await self.client.get("/api/spending" + suffix)
+            self.assertEqual(response.status_code, 422, suffix)
+        empty = await self.client.get("/api/spending?period=2024-02")
+        self.assertEqual(empty.json(), {"period": "2024-02", "transactions": []})
 
     async def test_empty_dashboard_and_retired_snapshot(self):
         response = await self.client.get("/api/dashboard")
@@ -121,6 +180,7 @@ class DashboardAPI(unittest.IsolatedAsyncioTestCase):
     async def test_generated_schema_and_local_docs(self):
         schema = (await self.client.get("/openapi.json")).json()
         self.assertEqual(schema["info"]["title"], "FiscalFreak")
+        self.assertEqual(schema["paths"]["/api/spending"]["get"]["operationId"], "getSpending")
         self.assertEqual(schema, json.loads((ROOT / "openapi.json").read_text(encoding="utf-8")))
         for path in ["/api/savings", "/api/monthly"]:
             self.assertIn("409", schema["paths"][path]["put"]["responses"])

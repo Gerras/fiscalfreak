@@ -359,13 +359,18 @@ def read_report_options(db):
                          bool(row["include_pending"]), date("as_of"))
 
 
-def read_ledger(db, *, with_sources=False):
-    """Use classified transactions in the same order as intake, including duplicate occurrences."""
-    rows = [dict(row) for row in db.execute("""
+def read_transactions(db, *, start=dt.date.min, end=dt.date.max):
+    """Read an inclusive date range in intake order, preserving duplicate occurrences."""
+    return [dict(row) for row in db.execute("""
         SELECT id, account, date, description, amount_cents AS amount, status, kind,
                merchant, category, duplicate_flag, classification_note
-        FROM transactions ORDER BY date, account, description, amount_cents, id
-    """)]
+        FROM transactions WHERE date BETWEEN ? AND ?
+        ORDER BY date, account, description, amount_cents, id
+    """, (start.isoformat(), end.isoformat()))]
+
+
+def read_ledger(db, *, with_sources=False):
+    rows = read_transactions(db)
     if with_sources:
         sources = {}
         for key, source in db.execute(
