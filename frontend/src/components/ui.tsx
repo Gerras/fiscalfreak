@@ -68,12 +68,19 @@ export function StatusBadge({ status }: { status: string }) {
   return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${color}`}>{status}</span>
 }
 
-export function Details({ title, children }: { title: string; children: ReactNode }) {
+export function Details({ title, description, children }: {
+  title: string
+  description?: string
+  children: ReactNode
+}) {
   return (
     <details className="group min-w-0 rounded-2xl border border-line bg-white p-4 shadow-xs sm:p-5">
       <summary className="flex list-none items-center justify-between gap-2 font-semibold">
-        {title}
-        <ChevronDown size={18} className="text-brand transition-transform group-open:rotate-180" aria-hidden />
+        <span>
+          {title}
+          {description && <span className="mt-1 block text-sm font-normal leading-relaxed text-muted">{description}</span>}
+        </span>
+        <ChevronDown size={18} className="shrink-0 text-brand transition-transform group-open:rotate-180" aria-hidden />
       </summary>
       <div className="mt-4">{children}</div>
     </details>

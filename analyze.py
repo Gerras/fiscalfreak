@@ -295,6 +295,8 @@ def dashboard(s,review,path,imports=DATA_DIR/'imports', *, history=None, savings
     [role="tabpanel"] {scroll-margin-top:72px}
     summary {font-weight:600;cursor:pointer;color:#176857}
     details[open] summary {margin-bottom:16px}
+    .review-description {display:block;margin:4px 0 12px;font-size:14px;line-height:1.6;font-weight:400;color:#52625e}
+    summary .review-description {margin-bottom:0}
     .scroll {max-height:60vh}
     th {position:sticky;top:0}
     .cards article {min-width:0}
@@ -325,11 +327,6 @@ def dashboard(s,review,path,imports=DATA_DIR/'imports', *, history=None, savings
     def sec(title,body):return '<section><h2>'+esc(title)+'</h2>'+body+'</section>'
     def scroll(t):return '<div class="scroll">'+t+'</div>'
     overview = sec('Monthly spending',monthchart+scroll(table(['Period','Dates','Coverage','Purchases','Refunds','Net spending','Pending excluded'],mrows()))+'<p class="muted">Partial periods are not compared against complete months. Coverage is inferred from export filters or observed date ranges.</p>')
-    coverage_rows = [[account, ', '.join(f'{start} – {end}' for start, end in sorted(intervals))]
-                     for account, intervals in sorted(s['coverage'].items())]
-    overview += '<section><details><summary>Coverage by account</summary>' + scroll(
-        table(['Account', 'Export ranges or observed dates'], coverage_rows)) + '</details></section>'
-    overview += '<section><details><summary>Excluded movements</summary>'+scroll(excluded)+'</details></section>'
     categories = sec('Category trends',scroll(categorytable))
     categories += '<section><details><summary>Spending by category · latest period</summary>'+catbar+'</details></section>'
     subscriptions = sum(cents(r['amount']) for r in f['items']
@@ -357,14 +354,26 @@ def dashboard(s,review,path,imports=DATA_DIR/'imports', *, history=None, savings
                      recrows, statuses)
     actuals = sec('Recurring actuals vs budget',scroll(budget_actual)+'<p class="muted">Only matched merchant charges are shown; a dash is not proof of cancellation. Historical amounts are preserved.</p>')
     review_panel = sec('Needs review', '<p><a href="review.csv">Review CSV</a> · <a href="ledger.csv">Full ledger CSV</a></p>'
+                       + '<p class="review-description">These transactions need a second look. Check the Reason column for possible duplicates, unclear categories or charges from cancelled subscriptions.</p>'
                        + scroll(table(['Date','Merchant','Amount','Reason'],reviewrows)))
+    review_panel += '<h2>Data Quality &amp; Reconciliation</h2>'
+    coverage_rows = [[account, ', '.join(f'{start} – {end}' for start, end in sorted(intervals))]
+                     for account, intervals in sorted(s['coverage'].items())]
+    review_panel += (
+        '<section><details><summary>Coverage by account'
+        '<span class="review-description">See which dates your imports cover for each account. If a file has no date range, we use its first and last transactions, so a gap may simply mean there was no activity.</span></summary>'
+        + scroll(table(['Account', 'Export ranges or observed dates'], coverage_rows))
+        + '</details></section>'
+        '<section><details><summary>Excluded movements'
+        '<span class="review-description">These totals show what we left out of net spending each period, including income, rewards and transfers. We exclude credit card payments so each purchase counts only once.</span></summary>'
+        + scroll(excluded) + '</details></section>'
+    )
     tabs = [
         ('overview', 'Overview', overview),
         ('categories', 'Categories', categories),
         ('groceries', 'Groceries', sec('Groceries by merchant', scroll(grocerytable))),
         ('budget', 'Recurring budget', sec('Recurring forecast', costs + status_filter + scroll(register))),
         ('actuals', 'Actuals vs budget', actuals),
-        ('review', f'Review ({len(review)})', review_panel),
     ]
     if history:
         monthly = (ROOT / 'monthly.html').read_text(encoding='utf-8')
@@ -374,6 +383,7 @@ def dashboard(s,review,path,imports=DATA_DIR/'imports', *, history=None, savings
         savings = (ROOT / 'savings.html').read_text(encoding='utf-8')
         snapshot = json.dumps(savings_plan).replace('<', r'\u003c')
         tabs.append(('savings', 'Savings & Investments', savings.replace('SAVINGS_JSON', snapshot)))
+    tabs.append(('review', f'Review ({len(review)})', review_panel))
     doc += '<nav class="tabs" aria-label="Dashboard sections">'
     for key, label, _ in tabs:
         doc += f'<a id="tab-{key}" href="#{key}" aria-controls="{key}">{esc(label)}</a>'
