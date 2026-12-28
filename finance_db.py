@@ -134,7 +134,7 @@ def read_rules(db, name):
 
 
 def write_rules(db, name, rules):
-    from analyze import recurring_forecast, repeat_charge_notes
+    from analyze import recurring_forecast, watched_merchants
 
     table = RULE_TABLES[name]
     if not isinstance(rules, list):
@@ -175,7 +175,7 @@ def write_rules(db, name, rules):
         db.execute(f"INSERT INTO {table} ({columns}) VALUES ({placeholders})", tuple(values.values()))
     if name == "recurring":
         recurring_forecast(rules, dt.date.today())
-        repeat_charge_notes([], rules)
+        watched_merchants(rules)
     db.execute("""INSERT INTO rule_revisions VALUES (?, 1)
                   ON CONFLICT(name) DO UPDATE SET revision = revision + 1""", (name,))
 

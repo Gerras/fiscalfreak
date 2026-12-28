@@ -1,3 +1,5 @@
+import { clearTableParams } from '../components/table/tableParams.ts'
+
 const storageKeys = { status: 'fiscalfreak.budget.status', month: 'fiscalfreak.spending.month' }
 export type Preference = keyof typeof storageKeys
 type Filters = Partial<Record<Preference | 'day' | 'category', string>>
@@ -20,6 +22,9 @@ export function restoreFilter(key: Preference, choices: string[], fallback = '')
 
 export function saveFilters(filters: Filters, push = false) {
   const url = new URL(window.location.href)
+  if (filters.month !== undefined && filters.month !== url.searchParams.get('month')) {
+    url.searchParams.delete('t.transactions.page')
+  }
   for (const [key, value] of Object.entries(filters)) {
     if (value) url.searchParams.set(key, value)
     else url.searchParams.delete(key)
@@ -42,6 +47,7 @@ export function saveFilters(filters: Filters, push = false) {
 export function spendingLink(month: string) {
   const url = new URL(window.location.href)
   for (const key of ['day', 'category', 'status']) url.searchParams.delete(key)
+  clearTableParams(url.searchParams)
   url.searchParams.set('month', month)
   return url.search + '#spending'
 }

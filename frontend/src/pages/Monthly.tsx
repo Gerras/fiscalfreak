@@ -4,6 +4,8 @@ import { ExternalLink } from 'lucide-react'
 import type { MonthlyData, MonthlySnapshot } from '../api/generated'
 import { getMonthlyOptions, getMonthlyQueryKey, saveMonthlyMutation } from '../api/generated/@tanstack/react-query.gen'
 import { MonthPicker } from '../components/MonthPicker'
+import { DataTable, type TableColumn } from '../components/table/DataTable'
+import { amountColumn } from '../components/table/amountColumn'
 import { Alert, Button, Card, CurrencyInput, SaveBar, StatusBadge, inputClass } from '../components/ui'
 import { localMonth, money, monthLabel, saveError } from '../utils'
 import {
@@ -80,6 +82,62 @@ function Planner({ source, plans }: { source: MonthlySnapshot; plans: Plans }) {
     return typeof value === 'boolean' ? (value ? 'Yes' : 'No') : money(value)
   }
 
+  const bills = source.names.map((name, i) => ({ name, i }))
+  type Bill = typeof bills[number]
+  const billColumns: TableColumn<Bill>[] = [
+    {
+      id: 'bill', header: 'Bill', rowHeader: true, value: bill => bill.name,
+      headerClassName: 'w-[36%] px-1 py-3 sm:w-[42%]',
+      cellClassName: 'font-medium wrap-anywhere max-sm:col-span-3 sm:px-1 sm:py-3',
+      cell: ({ name, i }) => (
+        <>
+          {name}
+          <small className={`mt-1 block text-xs font-normal ${source.billDefaults[i].card && !notes[i].startsWith('Statement') ? 'text-amber-800' : 'text-muted'}`}>
+            {notes[i]}
+          </small>
+        </>
+      ),
+    },
+    ...['amount', 'remaining'].map((field): TableColumn<Bill> => ({
+      id: field, header: labels[field], numeric: true, value: ({ i }) => fields[field + '-' + i] as number | null,
+      headerClassName: 'px-1', cellClassName: 'sm:px-1',
+      cell: ({ name, i }) => (
+        <>
+          <span className="mb-1 block text-left text-xs text-muted sm:hidden">{labels[field]}</span>
+          {amount(field + '-' + i, name + ' ' + labels[field])}
+        </>
+      ),
+    })),
+    {
+      id: 'paid', header: 'Paid', center: true, value: ({ i }) => Number(fields['remaining-' + i] === 0),
+      headerClassName: 'w-[15%] px-1 sm:w-[12%]', cellClassName: 'max-sm:pb-1.5',
+      cell: ({ name, i }) => {
+        const paid = fields['remaining-' + i] === 0
+        const disabled = confirmed && fields['amount-' + i] == null && paid
+        return (
+          <>
+            <span className="mb-2 block text-xs text-muted sm:hidden">Paid</span>
+            <input type="checkbox" data-field={'paid-' + i} aria-label={name + ' Paid'}
+              disabled={disabled} checked={!disabled && paid}
+              onChange={event => change('paid-' + i, event.target.checked)} />
+          </>
+        )
+      },
+    },
+  ]
+  const settingsColumns: TableColumn<Bill>[] = [
+    { id: 'bill', header: 'Bill', rowHeader: true, value: bill => bill.name, className: 'px-2 py-3 font-medium' },
+    ...Object.entries(settings).map(([field, label]): TableColumn<Bill> => ({
+      id: field, header: label, center: true, headerClassName: 'px-2',
+      value: ({ i }) => Number(fields[field + '-' + i]),
+      cell: ({ name, i }) => (
+        <input type="checkbox" data-field={field + '-' + i} aria-label={name + ' ' + label}
+          checked={Boolean(fields[field + '-' + i])}
+          onChange={event => change(field + '-' + i, event.target.checked)} />
+      ),
+    })),
+  ]
+
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -114,75 +172,15 @@ function Planner({ source, plans }: { source: MonthlySnapshot; plans: Plans }) {
           <b id="bill-total" className="text-sm">{summary.missingTotal ? 'Known total ' : 'Month total '}{money(summary.total)}</b>
         }>
           <p className="mb-3 text-sm text-muted">The month total follows the history settings. Cash calculations use the amounts still due.</p>
-          <div className="overflow-x-auto">
-            <table className="w-full table-fixed text-sm">
-              <thead className="bg-paper text-xs text-muted max-sm:sr-only">
-                <tr>
-                  <th className="w-[36%] px-1 py-3 text-left sm:w-[42%]">Bill</th>
-                  <th className="px-1 text-right">Full month</th>
-                  <th className="px-1 text-right">Still due</th>
-                  <th className="w-[15%] px-1 text-center sm:w-[12%]">Paid</th>
-                </tr>
-              </thead>
-              <tbody id="plan-bills">
-                {source.names.map((name, i) => {
-                  const paid = fields['remaining-' + i] === 0
-                  const disabled = confirmed && fields['amount-' + i] == null && paid
-                  return (
-                    <tr key={name} className="border-b border-line max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_36px] max-sm:items-end max-sm:gap-2 max-sm:py-3">
-                      <th scope="row" className="text-left font-medium wrap-anywhere max-sm:col-span-3 sm:px-1 sm:py-3">
-                        {name}
-                        <small className={`mt-1 block text-xs font-normal ${source.billDefaults[i].card && !notes[i].startsWith('Statement') ? 'text-amber-800' : 'text-muted'}`}>
-                          {notes[i]}
-                        </small>
-                      </th>
-                      <td className="text-right sm:px-1">
-                        <span className="mb-1 block text-left text-xs text-muted sm:hidden">Full month</span>
-                        {amount('amount-' + i, name + ' Full month')}
-                      </td>
-                      <td className="text-right sm:px-1">
-                        <span className="mb-1 block text-left text-xs text-muted sm:hidden">Still due</span>
-                        {amount('remaining-' + i, name + ' Still due')}
-                      </td>
-                      <td className="text-center max-sm:pb-1.5">
-                        <span className="mb-2 block text-xs text-muted sm:hidden">Paid</span>
-                        <input type="checkbox" data-field={'paid-' + i} aria-label={name + ' Paid'}
-                          disabled={disabled} checked={!disabled && paid}
-                          onChange={event => change('paid-' + i, event.target.checked)} />
-                      </td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+          <DataTable fixed id="bills" label="Bills" rows={bills} columns={billColumns} bodyId="plan-bills"
+            rowId={row => row.name} tableClassName="table-fixed [&_thead]:bg-paper [&_thead]:text-xs [&_thead]:text-muted max-sm:[&_thead]:sr-only"
+            rowProps={() => ({ className: 'border-b border-line max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_36px] max-sm:items-end max-sm:gap-2 max-sm:py-3' })} />
           <details className="mt-4">
             <summary className="text-sm font-semibold text-brand">Bill settings</summary>
             <p className="my-3 text-sm text-muted">Choose which bills count by the 15th, which count in the month total, and which amounts carry into the next month.</p>
-            <div className="overflow-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-paper text-xs text-muted">
-                  <tr>
-                    <th className="px-2 py-3 text-left">Bill</th>
-                    {Object.values(settings).map(label => <th key={label} className="px-2">{label}</th>)}
-                  </tr>
-                </thead>
-                <tbody id="plan-options">
-                  {source.names.map((name, i) => (
-                    <tr key={name} className="border-b border-line">
-                      <th scope="row" className="px-2 py-3 text-left font-medium">{name}</th>
-                      {Object.entries(settings).map(([field, label]) => (
-                        <td key={field} className="text-center">
-                          <input type="checkbox" data-field={field + '-' + i} aria-label={name + ' ' + label}
-                            checked={Boolean(fields[field + '-' + i])}
-                            onChange={event => change(field + '-' + i, event.target.checked)} />
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataTable fixed id="bill-settings" label="Bill settings" rows={bills} columns={settingsColumns}
+              bodyId="plan-options" rowId={row => row.name} tableClassName="[&_thead]:bg-paper [&_thead]:text-xs [&_thead]:text-muted"
+              rowProps={() => ({ className: 'border-b border-line' })} />
           </details>
           {Object.keys(edits).length > 0 && (
             <div id="plan-differences" className="mt-5">
@@ -242,6 +240,31 @@ function History({ source, plans, selected, chooseMonth, disabled }: {
   chooseMonth: (month: string) => void
   disabled: boolean
 }) {
+  const rows = Object.keys(source.history).sort().reverse().map(month => {
+    const outstanding = Object.entries(plans[month]?.plan ?? {}).some(([field, amount]) =>
+      field.startsWith('remaining-') && typeof amount === 'number' && amount > 0)
+    return {
+      month,
+      values: source.history[month],
+      status: isConfirmed(source, month) ? (outstanding ? 'Balance due' : 'Paid') : undefined,
+    }
+  })
+  type HistoryRow = typeof rows[number]
+  const columns: TableColumn<HistoryRow>[] = [
+    {
+      id: 'month', header: 'Month', rowHeader: true, pin: 'left', descFirst: true, value: row => row.month,
+      cell: ({ month }) => (
+        <button type="button" className="print-visible font-semibold text-brand hover:underline" aria-current={selected === month}
+          disabled={disabled} onClick={() => chooseMonth(month)}>{monthLabel(month)}</button>
+      ),
+    },
+    {
+      id: 'status', header: 'Payment status', value: row => row.status, cellClassName: 'payment-status text-right',
+      cell: ({ status }) => status ? <StatusBadge status={status} /> : '—',
+    },
+    amountColumn('total', 'Sheet total', row => row.values[9]),
+    ...source.names.map((name, i) => amountColumn<HistoryRow>('bill-' + i, name, row => row.values[i])),
+  ]
   return (
     <Card title="Monthly history" actions={source.sheetUrl &&
       <a className="flex items-center gap-2 text-sm" href={source.sheetUrl} target="_blank" rel="noopener noreferrer">
@@ -252,38 +275,12 @@ function History({ source, plans, selected, chooseMonth, disabled }: {
         {source.asOf ? 'Monthly snapshot · ' + source.asOf + '. Local overrides appear in the plan above.'
           : 'Enter your balances and bills above, or import a Monthly sheet to populate history.'}
       </p>
-      <div className="max-h-[410px] overflow-auto">
-        <table className="w-full border-separate border-spacing-0 text-sm whitespace-nowrap">
-          <thead id="history-head" className="sticky top-0 z-10 bg-paper text-xs text-muted">
-            <tr>{['Month', 'Payment status', 'Sheet total', ...source.names].map((name, i) => (
-              <th key={name} scope="col" className={`border-b border-line px-3 py-3 ${i ? 'text-right' : 'sticky left-0 bg-paper text-left'}`}>{name}</th>
-            ))}</tr>
-          </thead>
-          <tbody id="history-body">
-            {Object.keys(source.history).sort().reverse().map(key => {
-              const values = source.history[key]
-              const confirmed = isConfirmed(source, key)
-              const outstanding = Object.entries(plans[key]?.plan ?? {}).some(([field, amount]) =>
-                field.startsWith('remaining-') && typeof amount === 'number' && amount > 0)
-              const bg = selected === key ? 'bg-emerald-50' : 'bg-white'
-              return (
-                <tr key={key} data-month={key} className={bg}>
-                  <th scope="row" className={`sticky left-0 border-b border-line px-3 py-2 text-left ${bg}`}>
-                    <button className="font-semibold text-brand hover:underline" aria-current={selected === key}
-                      disabled={disabled} onClick={() => chooseMonth(key)}>{monthLabel(key)}</button>
-                  </th>
-                  <td className="payment-status border-b border-line px-3 text-right">
-                    {confirmed ? <StatusBadge status={outstanding ? 'Balance due' : 'Paid'} /> : '—'}
-                  </td>
-                  {[values[9], ...values.slice(0, 9)].map((value, i) => (
-                    <td key={i} className="border-b border-line px-3 text-right">{money(value)}</td>
-                  ))}
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
+      <DataTable id="history" label="Monthly history" rows={rows} columns={columns} rowId={row => row.month}
+        headId="history-head" bodyId="history-body" tableClassName="whitespace-nowrap"
+        rowProps={({ month }) => ({
+          'data-month': month,
+          className: selected === month ? '[&>td]:bg-emerald-50! [&>th]:bg-emerald-50!' : undefined,
+        })} />
     </Card>
   )
 }

@@ -1,9 +1,13 @@
 import { lazy, Suspense, useMemo } from 'react'
 import { Download } from 'lucide-react'
-import type { Dashboard, Forecast, RecurringItem } from '../api/generated'
-import { Card, DataTable, Details, Select, StatusBadge } from '../components/ui'
+import type { Dashboard, Forecast, Period, RecurringItem } from '../api/generated'
+import { Card, Details, Select, StatusBadge } from '../components/ui'
+import { DataTable, type TableColumn } from '../components/table/DataTable'
+import { amountColumn } from '../components/table/amountColumn'
+import { useTableState } from '../components/table/useTableState'
 import { RankedBarList } from '../components/RankedBarList'
 import { money, monthLabel, periodChange } from '../utils'
+import { ReviewQueue } from './ReviewQueue'
 import { spendingLink } from './urlFilters'
 import { useUrlFilters } from './useUrlFilters'
 
@@ -30,43 +34,54 @@ export function Overview({ data, active, openSpending }: ReportProps & { active:
           </Suspense>
         </div>
       )}
-      <DataTable sticky headers={['Period', 'Dates', 'Coverage', 'Purchases', 'Refunds', 'Net spending', 'Pending excluded']}
-        numeric={[3, 4, 5, 6]} rows={periods.map(([month, p]) => [
-          <a className="whitespace-nowrap" href={spendingLink(month)} aria-label={`View spending for ${monthLabel(month)}`}
-            onClick={event => {
-              if (event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return
-              event.preventDefault()
-              openSpending(month)
-            }}>{month}</a>,
-          <span className="whitespace-nowrap">{p.start} – {p.end}</span>,
-          <span className="whitespace-nowrap"><StatusBadge status={p.complete ? 'Complete' : 'Partial / unverified'} /></span>,
-          money(p.charges), money(p.refunds), <strong>{money(p.total)}</strong>, money(p.pending),
-        ])} />
+      <DataTable<[string, Period]> id="overview" label="Monthly spending" rows={periods} rowId={([month]) => month}
+        columns={[
+          {
+            id: 'period', header: 'Period', pin: 'left', value: ([month]) => month,
+            cell: ([month]) => (
+              <a className="whitespace-nowrap" href={spendingLink(month)} aria-label={`View spending for ${monthLabel(month)}`}
+                onClick={event => {
+                  if (event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return
+                  event.preventDefault()
+                  openSpending(month)
+                }}>{month}</a>
+            ),
+          },
+          { id: 'dates', header: 'Dates', className: 'whitespace-nowrap', value: ([, p]) => p.start + ' – ' + p.end },
+          {
+            id: 'coverage', header: 'Coverage', className: 'whitespace-nowrap',
+            value: ([, p]) => p.complete ? 'Complete' : 'Partial / unverified',
+            cell: ([, p]) => <StatusBadge status={p.complete ? 'Complete' : 'Partial / unverified'} />,
+          },
+          amountColumn('purchases', 'Purchases', ([, p]) => p.charges),
+          amountColumn('refunds', 'Refunds', ([, p]) => p.refunds),
+          { ...amountColumn<[string, Period]>('net', 'Net spending', ([, p]) => p.total), cellClassName: 'font-bold' },
+          amountColumn('pending', 'Pending excluded', ([, p]) => p.pending),
+        ]} />
       <p className="mt-4 text-sm text-muted">Coverage is inferred from export filters or observed dates. Spending comparisons can include partial periods.</p>
     </Card>
   )
-}
-
-function categoryChange(data: Dashboard, category: string) {
-  const current = Object.keys(data.periods).sort().at(-1)
-  if (!current) return '—'
-  const change = periodChange(data.periods, current, period => period.categories[category] ?? 0)
-  if (!change) return '—'
-  return money(change.cents) + (change.percent ? ' (' + change.percent + ')' : '')
 }
 
 function Breakdown({ data, group }: ReportProps & { group: 'categories' | 'groceries' }) {
   const months = Object.keys(data.periods).sort()
   const names = new Set(months.flatMap(key => Object.keys(data.periods[key][group])))
   const categories = group === 'categories'
-  const headers = [categories ? 'Category' : 'Store', ...months]
-  if (categories) headers.push('Latest MoM change')
+  const rows = Array.from(names).sort().map(name => ({
+    name,
+    change: categories ? periodChange(data.periods, months.at(-1)!, period => period.categories[name] ?? 0) : null,
+  }))
+  const columns: TableColumn<typeof rows[number]>[] = [
+    { id: 'name', header: categories ? 'Category' : 'Store', pin: 'left', value: row => row.name },
+    ...months.map(month => amountColumn<typeof rows[number]>(month, month, row => data.periods[month][group][row.name] ?? 0)),
+  ]
+  if (categories) columns.push({
+    id: 'change', header: 'Latest MoM change', numeric: true, value: row => row.change?.cents,
+    cell: ({ change }) => change ? money(change.cents) + (change.percent ? ' (' + change.percent + ')' : '') : '—',
+  })
   return (
-    <DataTable sticky headers={headers} numeric={headers.map((_, i) => i).slice(1)}
-      rows={Array.from(names).sort().map(name => [
-        name, ...months.map(key => money(data.periods[key][group][name] ?? 0)),
-        ...(categories ? [categoryChange(data, name)] : []),
-      ])} />
+    <DataTable id={group} label={categories ? 'Category trends' : 'Groceries by merchant'}
+      columns={columns} rows={rows} rowId={row => row.name} />
   )
 }
 
@@ -86,9 +101,26 @@ export function Groceries({ data }: ReportProps) {
   return <Card title="Groceries by merchant"><Breakdown data={data} group="groceries" /></Card>
 }
 
+const recurringColumns: TableColumn<RecurringItem>[] = [
+  { id: 'service', header: 'Service', value: item => item.name, hideable: false, cellClassName: 'font-medium' },
+  { id: 'category', header: 'Category', value: item => item.category },
+  { id: 'frequency', header: 'Frequency', value: item => item.frequency },
+  amountColumn('amount', 'Amount', item => item.amount),
+  { id: 'status', header: 'Status', value: item => item.status, cell: item => <StatusBadge status={item.status} /> },
+  {
+    id: 'billing', header: 'Billing / renewal',
+    value: item => item.renewal_month || item.final_payment || item.billing_day || 'Unknown',
+  },
+  {
+    id: 'notes', header: 'Notes', value: item => item.note,
+    cell: item => <span className="block min-w-48 max-w-md text-muted">{item.note}</span>,
+  },
+]
+
 export function Recurring({ forecast, active }: { forecast: Forecast; active: boolean }) {
   const statuses = useMemo(() => [...new Set(forecast.items.map(item => item.status))].sort(), [forecast.items])
   const { params, change } = useUrlFilters(active, 'status', statuses)
+  const state = useTableState('recurring', recurringColumns.map(column => column.id))
   const filter = params?.get('status') ?? ''
 
   const subscriptions = forecast.items.filter(item =>
@@ -122,19 +154,17 @@ export function Recurring({ forecast, active }: { forecast: Forecast; active: bo
       <Card title="Recurring services" actions={
         <label className="flex items-center gap-2 text-sm font-medium">
           Status
-          <Select id="budget-status" value={filter} onChange={event => change({ status: event.target.value })}>
+          <Select id="budget-status" value={filter} onChange={event => {
+            change({ status: event.target.value })
+            state.setPage(1)
+          }}>
             <option value="">All statuses</option>
             {statuses.map(status => <option key={status} value={status}>{status[0].toUpperCase() + status.slice(1)}</option>)}
           </Select>
         </label>
       }>
-        <DataTable headers={['Service', 'Category', 'Frequency', 'Amount', 'Status', 'Billing / renewal', 'Notes']}
-          numeric={[3]} rows={forecast.items.filter(item => !filter || item.status === filter).map(item => [
-            <span className="font-medium">{item.name}</span>, item.category, item.frequency, money(item.amount),
-            <StatusBadge status={item.status} />,
-            item.renewal_month || item.final_payment || item.billing_day || 'Unknown',
-            <span className="block min-w-48 max-w-md text-muted">{item.note}</span>,
-          ])} />
+        <DataTable id="recurring" label="Recurring services" state={state} columns={recurringColumns}
+          rows={forecast.items.filter(item => !filter || item.status === filter)} />
       </Card>
     </>
   )
@@ -156,18 +186,28 @@ export function Actuals({ data }: ReportProps) {
   const months = Object.keys(data.periods).sort()
   return (
     <Card title="Recurring actuals vs budget">
-      <DataTable sticky headers={['Service', 'Budget amount', 'Frequency', ...months, 'Latest observation']}
-        numeric={[1, ...months.map((_, i) => i + 3)]} rows={data.forecast.items.map(item => [
-          item.name, money(item.amount), item.frequency,
-          ...months.map(key => money(item.actual_by_period[key])),
-          <span className="block min-w-48">{observation(item, data, months.at(-1))}</span>,
-        ])} />
+      <DataTable<RecurringItem> id="actuals" label="Recurring actuals vs budget" rows={data.forecast.items}
+        columns={[
+          { id: 'service', header: 'Service', pin: 'left', value: item => item.name },
+          amountColumn('budget', 'Budget amount', item => item.amount),
+          { id: 'frequency', header: 'Frequency', value: item => item.frequency },
+          ...months.map(month => amountColumn<RecurringItem>(month, month, item => item.actual_by_period[month])),
+          {
+            id: 'observation', header: 'Latest observation', value: item => observation(item, data, months.at(-1)),
+            cellClassName: 'min-w-48',
+          },
+        ]} />
       <p className="mt-4 text-sm text-muted">Only matched merchant charges are shown. A dash indicates no match. Historical amounts are preserved.</p>
     </Card>
   )
 }
 
-export function Review({ data }: ReportProps) {
+export function Review({ data, active }: ReportProps & { active: boolean }) {
+  const coverage = Object.entries(data.coverage).sort().map(([account, dates]) => ({
+    account, ranges: dates.slice().sort().map(range => range.join(' – ')).join(', '),
+  }))
+  const excluded = Object.entries(data.periods).flatMap(([month, period]) =>
+    Object.entries(period.excluded).map(([kind, amount]) => ({ month, kind, amount })))
   return (
     <>
       <Card title="Needs review" actions={
@@ -177,26 +217,29 @@ export function Review({ data }: ReportProps) {
         </div>
       }>
         <p className="mb-3 text-sm leading-relaxed text-muted">These transactions need a second look. Check the Reason column for possible duplicates, unclear categories or charges from cancelled subscriptions.</p>
-        <DataTable headers={['Date', 'Merchant', 'Amount', 'Reason']} numeric={[2]}
-          rows={data.review.slice().reverse().map(item => [
-            <span className="whitespace-nowrap">{item.date}</span>, item.description, money(item.amount), item.review_reason,
-          ])} />
+        <ReviewQueue active={active} />
       </Card>
       <h2 className="pt-2 text-lg font-semibold tracking-tight">Data Quality &amp; Reconciliation</h2>
       <Details
         title="Coverage by account"
         description="See which dates your imports cover for each account. If a file has no date range, we use its first and last transactions, so a gap may simply mean there was no activity."
       >
-        <DataTable headers={['Account', 'Export ranges or observed dates']} rows={Object.entries(data.coverage).sort().map(([account, dates]) => [
-          account, dates.slice().sort().map(range => range.join(' – ')).join(', '),
-        ])} />
+        <DataTable id="coverage" label="Coverage by account" rows={coverage} rowId={row => row.account}
+          columns={[
+            { id: 'account', header: 'Account', hideable: false, value: row => row.account },
+            { id: 'ranges', header: 'Export ranges or observed dates', value: row => row.ranges },
+          ]} />
       </Details>
       <Details
         title="Excluded movements"
         description="These totals show what we left out of net spending each period, including income, rewards and transfers. We exclude credit card payments so each purchase counts only once."
       >
-        <DataTable headers={['Period', 'Excluded movement', 'Signed amount']} numeric={[2]}
-          rows={Object.entries(data.periods).flatMap(([month, p]) => Object.entries(p.excluded).map(([kind, amount]) => [month, kind, money(amount)]))} />
+        <DataTable<typeof excluded[number]> id="excluded" label="Excluded movements" rows={excluded}
+          columns={[
+            { id: 'period', header: 'Period', hideable: false, value: row => row.month },
+            { id: 'kind', header: 'Excluded movement', hideable: false, value: row => row.kind },
+            amountColumn('amount', 'Signed amount', row => row.amount),
+          ]} />
       </Details>
     </>
   )

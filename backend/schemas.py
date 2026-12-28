@@ -1,4 +1,6 @@
 """API models. All monetary values are integer CAD cents, including dynamic maps."""
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
 
 from serve_dashboard import validate_plan
@@ -79,6 +81,64 @@ class SpendingReport(Model):
     transactions: list[SpendingTransaction]
 
 
+class PageQuery(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    page: int = Field(1, ge=1, le=10_000_000)
+    page_size: int = Field(25, ge=1, le=100)
+    sort_direction: Literal["asc", "desc"] = "desc"
+
+
+class ReviewQuery(PageQuery):
+    sort_by: Literal["date", "description", "amount", "review_reason"] = "date"
+
+
+class SpendingFilters(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    period: str = Field(pattern=r"^[1-9][0-9]{3}-(0[1-9]|1[0-2])$")
+    day: str = Field("", pattern=r"^($|[0-9]{4}-[0-9]{2}-[0-9]{2})$")
+    category: str = ""
+    merchant: str = ""
+    account: str = ""
+    search: str = Field("", max_length=500)
+
+
+class TransactionQuery(SpendingFilters, PageQuery):
+    sort_by: Literal["date", "merchant", "category", "account", "amount"] = "date"
+
+
+class Page(Model):
+    page: int
+    page_size: int
+    total_count: int
+    total_pages: int
+
+
+class ReviewPage(Page):
+    items: list[ReviewItem]
+
+
+class TransactionPage(Page):
+    items: list[SpendingTransaction]
+    filtered_net_cents: int
+
+
+class DayMatch(Model):
+    category: bool
+    merchant: bool
+    both: bool
+
+
+class SpendingSummary(Model):
+    period: str
+    transaction_count: int
+    daily: dict[str, int]
+    largest: SpendingTransaction | None
+    accounts: list[str]
+    categories: dict[str, int]
+    merchants: dict[str, int]
+    day_matches: dict[str, DayMatch]
+
+
 class Dashboard(Model):
     periods: dict[str, Period]
     forecast: Forecast
@@ -86,7 +146,6 @@ class Dashboard(Model):
     review_count: int
     cycle_day: int | None
     net: int
-    review: list[ReviewItem]
 
 
 class Statement(Model):

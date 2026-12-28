@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { CalendarDays, CircleDollarSign, ClipboardList, ShoppingBasket, Wallet } from 'lucide-react'
 import { getDashboardOptions } from './api/generated/@tanstack/react-query.gen'
 import type { Dashboard } from './api/generated'
+import { clearTableParams } from './components/table/tableParams'
 import { DashboardTabs } from './components/DashboardTabs'
 import { Alert, StatCard, StatGrid } from './components/ui'
 import { Actuals, Categories, Groceries, Overview, Recurring, Review } from './pages/Reports'
@@ -63,6 +64,7 @@ function DashboardView({ data }: { data: Dashboard }) {
       if (selected === 'spending') {
         for (const key of ['month', 'category', 'day']) url.searchParams.delete(key)
       }
+      clearTableParams(url.searchParams)
       url.hash = id
       window.history.pushState(null, '', url)
     }
@@ -83,7 +85,7 @@ function DashboardView({ data }: { data: Dashboard }) {
     actuals: <Actuals data={data} />,
     monthly: <Monthly />,
     savings: <Savings />,
-    review: <Review data={data} />,
+    review: <Review data={data} active={selected === 'review'} />,
   }
 
   return (

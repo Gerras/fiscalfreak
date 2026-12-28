@@ -139,8 +139,7 @@ def recurring_forecast(rec,asof):
         if valid and r['status']=='ending':ending+=amt
         out.append(dict(r,forecast_active=valid))
     return out,monthly,annual,ending
-def repeat_charge_notes(rows, rec):
-    """Check the full ledger before filtering the report to a date range."""
+def watched_merchants(rec):
     watched = {}
     for item in rec:
         if item['status'] in ('cancelled', 'one-time'):
@@ -149,21 +148,47 @@ def repeat_charge_notes(rows, rec):
                 raise ValueError(f"{item['name']}: set review_after to the last reviewed date")
             watched[norm(item['name'])] = (D(cutoff), item['status'])
 
+    return watched
+
+
+def review_reasons(rows, rec, options):
+    """Stream rows in date order. Earlier charges can flag a purchase within the selected range."""
+    watched = watched_merchants(rec)
     # One-time digital purchases outside the register use their first purchase date.
     # Multiple entries on the same day do not establish a recurring pattern.
     notes = {}
-    for row in sorted(rows, key=lambda r: r['date']):
-        if row['kind'] != 'expense' or row['amount'] <= 0 or row['status'] != 'posted':
-            continue
-        name = norm(row['merchant'])
+    for row in rows:
         date = D(row['date'])
-        if row['category'] == 'One-time digital purchases':
-            watched.setdefault(name, (date, 'one-time'))
-        if name in watched:
-            cutoff, status = watched[name]
-            if date > cutoff:
-                reason = 'Charge after cancellation' if status == 'cancelled' else 'Repeat one-time purchase'
-                notes[row['id']] = f"{reason} · {row['merchant']} · check subscription"
+        if options.end and date > options.end:
+            break
+        repeat = ''
+        if row['kind'] == 'expense' and row['amount'] > 0 and row['status'] == 'posted':
+            name = norm(row['merchant'])
+            if row['category'] == 'One-time digital purchases':
+                watched.setdefault(name, (date, 'one-time'))
+            if name in watched:
+                cutoff, status = watched[name]
+                if date > cutoff:
+                    label = 'Charge after cancellation' if status == 'cancelled' else 'Repeat one-time purchase'
+                    repeat = f"{label} · {row['merchant']} · check subscription"
+
+        if options.start and date < options.start:
+            continue
+        reason = ''
+        if row['status'] == 'pending' and not options.include_pending:
+            reason = 'Pending, excluded'
+        elif row['kind'] == 'review':
+            reason = 'Review movement or possible subscription; excluded pending classification'
+        elif is_spending_transaction(row, options.include_pending):
+            if row['category'] == 'Uncategorized' or row['category'].endswith(': review'):
+                reason = 'Uncertain category'
+        if row['status'] == 'posted' and row.get('classification_note'):
+            reason = row['classification_note']
+        reason = repeat or reason
+        if row['duplicate_flag']:
+            reason = (reason + '; ' + row['duplicate_flag']).strip('; ')
+        if reason:
+            notes[row['id']] = reason
     return notes
 
 def is_spending_transaction(row, include_pending):
@@ -171,42 +196,40 @@ def is_spending_transaction(row, include_pending):
             and (row['status'] == 'posted' or include_pending))
 
 
-def read_spending(db, key):
+def spending_window(db, key):
     """Use the same cycle boundaries and saved selection as the Overview."""
     options = finance_db.read_report_options(db)
     _, start, end = period(D(key + '-01'), options.cycle_day)
     start = max(start, options.start or start)
     end = min(end, options.end or end)
+    return start, end, options.include_pending
+
+
+def read_spending(db, key):
+    start, end, include_pending = spending_window(db, key)
     return [row for row in finance_db.read_transactions(db, start=start, end=end)
-            if is_spending_transaction(row, options.include_pending)]
+            if is_spending_transaction(row, include_pending)]
 
 
 def summary(rows,coverage,args,rec):
     data={}; totals=collections.Counter(); review=[]
-    repeat_notes = repeat_charge_notes(rows, rec)
+    reasons = review_reasons(sorted(rows, key=lambda r: r['date']), rec, args)
     for r in rows:
         date=D(r['date']); key,a,b=period(date,args.cycle_day);r['period']=key
         if (args.start and date<args.start) or (args.end and date>args.end):continue
         d=data.setdefault(key,{'start':a.isoformat(),'end':b.isoformat(),'categories':{},'groceries':{},'merchants':{},'excluded':{},'total':0,'charges':0,'refunds':0,'pending':0,'complete':False})
         r['included']=r['status']=='posted' or args.include_pending
-        r['review_reason']=''
+        r['review_reason'] = reasons.get(r['id'], '')
         if r['status']=='pending' and not args.include_pending:
-            d['pending']+=r['amount'];r['review_reason']='Pending, excluded'
+            d['pending']+=r['amount']
         elif not is_spending_transaction(r, args.include_pending):
             d['excluded'][r['kind']]=d['excluded'].get(r['kind'],0)+r['amount']
-            if r['kind']=='review':r['review_reason']='Review movement or possible subscription; excluded pending classification'
         else:
             d['total']+=r['amount'];totals['net']+=r['amount']
             d['charges']+=max(0,r['amount']);d['refunds']+=min(0,r['amount'])
             d['categories'][r['category']]=d['categories'].get(r['category'],0)+r['amount']
             d['merchants'][r['merchant']]=d['merchants'].get(r['merchant'],0)+r['amount']
             if r['category']=='Groceries':d['groceries'][r['merchant']]=d['groceries'].get(r['merchant'],0)+r['amount']
-            if r['category']=='Uncategorized' or r['category'].endswith(': review'):r['review_reason']='Uncertain category'
-        if r['status'] == 'posted' and r.get('classification_note'):
-            r['review_reason'] = r['classification_note']
-        if r['id'] in repeat_notes:
-            r['review_reason'] = repeat_notes[r['id']]
-        if r['duplicate_flag']:r['review_reason']=(r['review_reason']+'; '+r['duplicate_flag']).strip('; ')
         if r['review_reason']:review.append(r)
     for key,d in data.items():
         a,b=D(d['start']),D(d['end'])

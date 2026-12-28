@@ -78,7 +78,7 @@ test('the URL still works if the browser blocks storage', t => {
 })
 
 test('a spending link resets period filters and preserves unrelated parameters', t => {
-  const { location } = browser(t, '&month=2025-12&day=2025-12-21&category=Dining&status=active')
+  const { location } = browser(t, '&month=2025-12&day=2025-12-21&category=Dining&status=active&t.overview.page=2')
   assert.equal(spendingLink('2026-01'), '?view=compact&month=2026-01#spending')
   assert.match(location.href, /#budget$/)
 })
@@ -108,4 +108,11 @@ test('a valid spending URL restores the month and keeps public filters out of lo
   assert.equal(location.href, 'https://example.test/?month=2026-01#spending')
   saveFilters({ category: 'Groceries' })
   assert.deepEqual([...localStorage], [['fiscalfreak.spending.month', '2026-01']])
+})
+
+test('choosing another month resets the transaction page and retains its sort', t => {
+  const { location } = browser(t)
+  location.href = 'https://example.test/?month=2026-01&t.transactions.page=4&t.transactions.sort=-amount#spending'
+  saveFilters({ month: '2026-02' }, true)
+  assert.equal(location.href, 'https://example.test/?month=2026-02&t.transactions.sort=-amount#spending')
 })

@@ -1,5 +1,4 @@
 import { X } from 'lucide-react'
-import type { SpendingTransaction } from '../api/generated'
 import type { TransactionFilter } from '../pages/spendingMetrics'
 import { Button, inputClass, Select } from './ui'
 
@@ -27,8 +26,9 @@ export function ActiveFilters({ filters, change }: Pick<FilterControls, 'filters
   )
 }
 
-export function TransactionFilters({ rows, categories, merchants, filters, change, clear }: FilterControls & {
-  rows: SpendingTransaction[]
+export function TransactionFilters({ accounts, days, categories, merchants, filters, change, clear }: FilterControls & {
+  accounts: string[]
+  days: string[]
   categories: string[]
   merchants: string[]
 }) {
@@ -36,12 +36,12 @@ export function TransactionFilters({ rows, categories, merchants, filters, chang
     <div className="mb-4 grid grid-cols-2 items-end gap-3 text-sm md:grid-cols-3 xl:grid-cols-6 print:hidden">
       <label className="col-span-2 flex min-w-0 flex-col gap-1 md:col-span-1">
         Search transactions
-        <input type="search" className={inputClass} placeholder="Merchant or description"
+        <input type="search" maxLength={500} className={inputClass} placeholder="Merchant or description"
           value={filters.search} onChange={event => change('search', event.target.value)} />
       </label>
       {(['category', 'merchant', 'account', 'day'] as const).map(key => {
         const values = key === 'category' ? categories : key === 'merchant' ? merchants
-          : rows.map(row => key === 'day' ? row.date : row.account)
+          : key === 'day' ? days : accounts
         // Keep a selection visible if a search or date change removes its matches.
         const options = new Set(values)
         if (filters[key]) options.add(filters[key])
