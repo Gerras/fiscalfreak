@@ -100,7 +100,7 @@ Amounts are in CAD with positive expenses and negative credits. Use ISO dates, p
 
 Options include `--start YYYY-MM-DD --end YYYY-MM-DD`, `--cycle-day 17`, `--include-pending` and `--as-of YYYY-MM-DD`. When you use the default input and output folders, SQLite remembers these options for the spending tabs and downloads. Run `python -B analyze.py` without filters to reset them. The forecast uses today unless you specify `--as-of`.
 
-Cycle periods use transaction dates and are approximate. Coverage without explicit export dates is inferred from observed dates. Only compare complete periods or matched elapsed periods.
+Cycle periods use transaction dates and are approximate. Coverage without explicit export dates is inferred from observed dates. On Spending, daily averages include days without purchases and count through today for the current period. After a period ends, Spending compares its recorded net total with the previous period's total, even when the periods have different lengths. A partial coverage warning means missing transactions could affect the results.
 
 ## Maintenance and development
 

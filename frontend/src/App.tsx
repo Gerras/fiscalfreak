@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { CalendarDays, CircleDollarSign, ClipboardList, ShoppingBasket, Wallet } from 'lucide-react'
 import { getDashboardOptions } from './api/generated/@tanstack/react-query.gen'
 import type { Dashboard } from './api/generated'
+import { DashboardTabs } from './components/DashboardTabs'
 import { Alert, StatCard, StatGrid } from './components/ui'
 import { Actuals, Categories, Groceries, Overview, Recurring, Review } from './pages/Reports'
 import { Monthly } from './pages/Monthly'
@@ -54,16 +55,6 @@ function DashboardView({ data }: { data: Dashboard }) {
       window.removeEventListener('popstate', change)
     }
   }, [])
-  useEffect(() => {
-    const nav = navigation.current
-    const active = nav?.querySelector<HTMLElement>('[aria-selected="true"]')
-    if (!nav || !active) return
-    const bounds = active.getBoundingClientRect()
-    const frame = nav.getBoundingClientRect()
-    if (bounds.left < frame.left + 4 || bounds.right > frame.right - 4) {
-      nav.scrollLeft += bounds.left - frame.left - (frame.width - bounds.width) / 2
-    }
-  }, [selected])
 
   function selectTab(id: string, month?: string) {
     if (window.location.hash !== '#' + id) {
@@ -76,26 +67,11 @@ function DashboardView({ data }: { data: Dashboard }) {
       window.history.pushState(null, '', url)
     }
     select(currentTab())
-    if (month) document.getElementById('tab-spending')?.focus({ preventScroll: true })
-    if (navigation.current?.getBoundingClientRect().top === 0) {
-      navigation.current.scrollIntoView({ block: 'start' })
-    }
-  }
-  function navigate(event: KeyboardEvent<HTMLElement>) {
-    const current = tabs.findIndex(([id]) => id === selected)
-    const moves: Record<string, number> = {
-      ArrowLeft: (current + tabs.length - 1) % tabs.length,
-      ArrowRight: (current + 1) % tabs.length,
-      Home: 0,
-      End: tabs.length - 1,
-      ' ': current,
-    }
-    const index = moves[event.key]
-    if (index == null) return
-    event.preventDefault()
-    const id = tabs[index][0]
-    document.getElementById('tab-' + id)?.focus()
-    selectTab(id)
+    const pinned = navigation.current?.getBoundingClientRect().top === 0
+    requestAnimationFrame(() => {
+      if (month) document.getElementById('tab-spending')?.focus({ preventScroll: true })
+      if (pinned) document.getElementById(id)?.scrollIntoView({ block: 'start' })
+    })
   }
 
   const pages = {
@@ -113,20 +89,9 @@ function DashboardView({ data }: { data: Dashboard }) {
   return (
     <>
       {selected === 'spending' ? <SpendingSummary periods={data.periods} state={spending} /> : <SummaryCards data={data} />}
-      <nav ref={navigation} role="tablist" aria-label="Dashboard sections" onKeyDown={navigate}
-        className="sticky top-0 z-20 flex gap-1 overflow-x-auto rounded-xl border border-line bg-white p-1.5 shadow-xs">
-        {tabs.map(([id, label]) => (
-          <a key={id} id={'tab-' + id} href={'#' + id} role="tab" aria-controls={id}
-            aria-selected={selected === id} tabIndex={selected === id ? 0 : -1}
-            onClick={event => {
-              if (event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) return
-              event.preventDefault()
-              selectTab(id)
-            }}
-            className="flex-1 rounded-lg px-3 py-2.5 text-center text-sm font-semibold whitespace-nowrap text-muted hover:bg-paper aria-selected:bg-brand aria-selected:text-white">
-            {label}{id === 'review' && ' (' + data.review_count + ')'}
-          </a>
-        ))}
+      <nav ref={navigation} aria-label="Dashboard sections"
+        className="sticky top-0 z-20 rounded-xl border border-line bg-white p-1.5 shadow-xs">
+        <DashboardTabs tabs={tabs} selected={selected} reviewCount={data.review_count} onSelect={selectTab} />
       </nav>
       {tabs.map(([id]) => (
         <div id={id} key={id} role="tabpanel" aria-labelledby={'tab-' + id} hidden={selected !== id}

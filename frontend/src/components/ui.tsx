@@ -149,6 +149,15 @@ export function DataTable({ headers, rows, numeric = [], sticky = false, stickyL
 
 export const inputClass = 'min-w-0 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-sm enabled:hover:border-emerald-700 disabled:opacity-60'
 
+export function Select({ className = '', ...props }: ComponentProps<'select'>) {
+  return (
+    <span className="relative flex min-w-0 items-center">
+      <select className={`${inputClass} w-full appearance-none truncate pr-9 forced-colors:appearance-auto ${className}`} {...props} />
+      <ChevronDown aria-hidden size={16} className="pointer-events-none absolute right-3 text-muted forced-colors:hidden" />
+    </span>
+  )
+}
+
 export function Button({ primary, className = '', ...props }: ComponentProps<'button'> & { primary?: boolean }) {
   const variant = primary ? 'bg-brand text-white enabled:hover:bg-emerald-900' : 'bg-white text-brand border border-line enabled:hover:bg-emerald-50'
   return <button type="button" className={`inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold ${variant} ${className}`} {...props} />

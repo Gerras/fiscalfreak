@@ -7,8 +7,11 @@ export function RankedBarList({ amounts, limit, selected, select }: {
   select?: (name: string) => void
 }) {
   const entries = Object.entries(amounts).sort((a, b) => b[1] - a[1]).slice(0, limit)
+  if (selected && Object.hasOwn(amounts, selected) && !entries.some(([name]) => name === selected)) {
+    entries.push([selected, amounts[selected]])
+  }
   const maximum = Math.max(1, ...entries.map(([, value]) => Math.abs(value)))
-  if (!entries.length) return <p className="text-sm text-muted">No spending this period.</p>
+  if (!entries.length) return <p className="text-sm text-muted">{select ? 'No matching transactions.' : 'No spending this period.'}</p>
   return (
     <div className="space-y-1">
       {entries.map(([name, amount]) => {

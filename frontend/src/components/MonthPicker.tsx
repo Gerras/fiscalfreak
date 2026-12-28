@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { localMonth, monthLabel } from '../utils'
-import { Button, inputClass } from './ui'
+import { Button, inputClass, Select } from './ui'
 
 type MonthPickerProps = {
   month: string
@@ -24,9 +24,9 @@ export function MonthPicker({ month, chooseMonth, ...options }: MonthPickerProps
       <Button aria-label="Previous month" disabled={index <= 0} onClick={() => chooseMonth(months[index - 1])}>
         <ChevronLeft size={20} aria-hidden />
       </Button>
-      <select aria-label="Spending month" className={inputClass} value={month} onChange={event => chooseMonth(event.target.value)}>
+      <Select aria-label="Spending month" value={month} onChange={event => chooseMonth(event.target.value)}>
         {months.map(key => <option key={key} value={key}>{monthLabel(key)}</option>)}
-      </select>
+      </Select>
       <Button aria-label="Next month" disabled={index === months.length - 1} onClick={() => chooseMonth(months[index + 1])}>
         <ChevronRight size={20} aria-hidden />
       </Button>
