@@ -14,80 +14,13 @@ from tempfile import TemporaryDirectory
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 
+from database import migrations
 from database.connection import connect, engine_for
 from database.models import MonthlyPlan, Savings
 from settings import DATA_DIR, ROOT
 
 DB = DATA_DIR / "finance.db"
-VERSION = 2
-REPORT_OPTIONS_SCHEMA = """
-CREATE TABLE report_options (
-    id INTEGER PRIMARY KEY CHECK(id=1), start TEXT, end TEXT,
-    cycle_day INTEGER CHECK(cycle_day BETWEEN 1 AND 28),
-    include_pending INTEGER NOT NULL CHECK(include_pending IN (0,1)), as_of TEXT
-);
-"""
-MIGRATIONS = {2: lambda db: db.execute(REPORT_OPTIONS_SCHEMA)}
 DEMO_EXPORT = "demo-transactions.csv"
-SCHEMA = """
-CREATE TABLE accounts (id TEXT PRIMARY KEY);
-CREATE TABLE exports (name TEXT PRIMARY KEY);
-CREATE TABLE source_rows (
-    source TEXT REFERENCES exports(name) ON DELETE CASCADE, position INTEGER,
-    account TEXT REFERENCES accounts(id), date TEXT, description TEXT,
-    amount_cents INTEGER, status TEXT, kind TEXT,
-    PRIMARY KEY(source, position)
-);
-CREATE TABLE coverage (
-    source TEXT REFERENCES exports(name) ON DELETE CASCADE,
-    account TEXT REFERENCES accounts(id), start TEXT, end TEXT,
-    PRIMARY KEY(source, account, start, end)
-);
-CREATE TABLE transactions (
-    id TEXT PRIMARY KEY, account TEXT REFERENCES accounts(id), date TEXT,
-    description TEXT, amount_cents INTEGER, status TEXT, kind TEXT,
-    merchant TEXT, category TEXT, occurrences INTEGER, duplicate_flag TEXT,
-    classification_note TEXT, review_reason TEXT, included INTEGER, period TEXT
-);
-CREATE INDEX transaction_dates ON transactions(date, account);
-CREATE TABLE transaction_sources (
-    transaction_id TEXT REFERENCES transactions(id) ON DELETE CASCADE,
-    source TEXT REFERENCES exports(name), PRIMARY KEY(transaction_id, source)
-);
-CREATE TABLE rule_revisions (name TEXT PRIMARY KEY, revision INTEGER NOT NULL);
-CREATE TABLE merchant_rules (
-    position INTEGER PRIMARY KEY, fields TEXT, pattern TEXT, account TEXT, date TEXT,
-    start TEXT, end TEXT, amount_cents INTEGER, amount_is_integer INTEGER, kind TEXT, category TEXT,
-    merchant TEXT, review_reason TEXT, confirmed_count INTEGER
-);
-CREATE TABLE recurring (
-    position INTEGER PRIMARY KEY, fields TEXT, name TEXT, amount_cents INTEGER, amount_is_integer INTEGER,
-    frequency TEXT, billing_day INTEGER, category TEXT, status TEXT, note TEXT,
-    renewal_month TEXT, review_after TEXT, final_payment TEXT
-);
-CREATE TABLE monthly_snapshot (
-    id INTEGER PRIMARY KEY CHECK(id=1), as_of TEXT, cash_cents INTEGER, reserve_cents INTEGER
-);
-CREATE TABLE monthly_remaining (bill INTEGER PRIMARY KEY, amount_cents INTEGER);
-CREATE TABLE monthly_history (
-    month TEXT, bill INTEGER, amount_cents INTEGER, PRIMARY KEY(month, bill)
-);
-CREATE TABLE monthly_payments (
-    id INTEGER PRIMARY KEY CHECK(id=1), paid_through TEXT, note TEXT
-);
-CREATE TABLE monthly_plans (month TEXT PRIMARY KEY, revision INTEGER NOT NULL);
-CREATE TABLE monthly_overrides (
-    month TEXT REFERENCES monthly_plans(month) ON DELETE CASCADE,
-    field TEXT, value INTEGER, PRIMARY KEY(month, field)
-);
-CREATE TABLE savings (id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL);
-CREATE TABLE savings_entries (
-    group_name TEXT, position INTEGER, name TEXT, amount_cents INTEGER,
-    PRIMARY KEY(group_name, position)
-);
-CREATE TABLE balances (date TEXT PRIMARY KEY, amount_cents INTEGER);
-CREATE TABLE statements (source TEXT PRIMARY KEY, card TEXT, due TEXT, amount_cents INTEGER);
-""" + REPORT_OPTIONS_SCHEMA
 RULE_TABLES = {"merchants": "merchant_rules", "recurring": "recurring"}
 
 
@@ -104,20 +37,24 @@ def backup():
 
 
 @contextmanager
-def _transaction(write=False, snapshot=False):
-    """Hold a consistent read snapshot or serialize the entire read-modify-write."""
-    engine = engine_for(DB, "rw" if write else "ro")
+def _connection(path, mode):
     try:
-        with engine.begin() as connection:
-            db = connection.connection.driver_connection
-            if db.execute("PRAGMA user_version").fetchone()[0] != VERSION:
-                raise ValueError("Unsupported finance.db version")
-            if snapshot:
-                backup()
+        with engine_for(path, mode).begin() as connection:
             yield connection
     except DBAPIError as error:
         # The CLI and HTTP handlers expect sqlite3 errors without SQL or bound values.
         raise error.orig from None
+
+
+@contextmanager
+def _transaction(write=False, snapshot=False):
+    """Hold a consistent read snapshot or serialize the entire read-modify-write."""
+    with _connection(DB, "rw" if write else "ro") as connection:
+        if not migrations.is_current(connection.connection.driver_connection):
+            raise ValueError("Unsupported finance.db version")
+        if snapshot:
+            backup()
+        yield connection
 
 
 @contextmanager
@@ -401,7 +338,7 @@ def empty_savings():
 
 def is_pristine(db):
     """Only a fresh, untouched database can be replaced by demo or restored data."""
-    if db.execute("PRAGMA user_version").fetchone()[0] != VERSION:
+    if not migrations.is_current(db):
         return False
     if read_savings(db) != empty_savings():
         return False
@@ -425,21 +362,12 @@ def verify_database(db):
 
 def upgrade():
     """Apply ordered upgrades atomically with a snapshot of the previous version."""
-    with closing(connect(DB)) as db, db:
-        db.execute("BEGIN IMMEDIATE")
-        current = db.execute("PRAGMA user_version").fetchone()[0]
-        if current < 1 or current > VERSION:
-            raise ValueError(f"Unsupported database version {current}")
-        if current < VERSION:
-            migrations = [MIGRATIONS.get(v) for v in range(current + 1, VERSION + 1)]
-            if not all(callable(step) for step in migrations):
-                raise ValueError("Missing database migration")
-            backup()
-            for version, step in enumerate(migrations, current + 1):
-                step(db)
-                db.execute(f"PRAGMA user_version = {version}")
+    with _connection(DB, "rw") as connection:
+        db = connection.connection.driver_connection
         verify_database(db)
-    return VERSION
+        migrations.upgrade(connection, backup=backup)
+        verify_database(db)
+    return migrations.HEAD
 
 
 def seed_demo(db):
@@ -498,9 +426,9 @@ def initialize(action):
         (DATA_DIR / folder).mkdir(exist_ok=True, parents=True)
     with TemporaryDirectory(dir=DATA_DIR) as folder:
         path = Path(folder) / "finance.db"
-        with closing(connect(path, "rwc")) as db, db:
-            db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA)
-            db.execute(f"PRAGMA user_version = {VERSION}")
+        with _connection(path, "rwc") as connection:
+            migrations.upgrade(connection)
+            db = connection.connection.driver_connection
             if action == "migrate":
                 seed(db)
                 analyze(db, migrate=True)

@@ -21,6 +21,8 @@ class MigrationTests(unittest.TestCase):
         for source in project.glob("*.py"):
             shutil.copy2(source, self.root)
         shutil.copytree(project / "database", self.root / "database")
+        shutil.copytree(project / "migrations", self.root / "migrations")
+        shutil.copy2(project / "alembic.ini", self.root)
         (self.root / "config").mkdir()
         shutil.copy2(project / "config/household.example.json", self.root / "config")
         config = self.root / "data/config"

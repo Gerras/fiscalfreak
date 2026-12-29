@@ -116,7 +116,7 @@ Cycle periods use transaction dates and are approximate. Coverage without explic
 
 ## Maintenance and development
 
-To upgrade an existing installation, stop the server, run `python setup.py` and restart with `python start.py`. Setup rebuilds the app and runs `python -B finance_db.py upgrade`. The upgrade takes a database backup before adding report options in schema version 2. Existing databases start with all dates, calendar months and posted transactions.
+To upgrade an existing installation, stop the server, run `python setup.py` and restart with `python start.py`. Setup rebuilds the app and runs `python -B finance_db.py upgrade`. Before changing the database, the upgrade saves a snapshot in `data/backups/`. It checks legacy versions 1 and 2 against their original schemas and records the matching Alembic revision. Version 1 gains report options with the defaults of all dates, calendar months and posted transactions. Later upgrades use the revision in `alembic_version`.
 
 The legacy `migrate` command is for importing old JSON inputs from `data/config/` and original exports into a missing database. Never run the legacy migration to initialize a new empty household. Use `init` for that purpose. Use the restore script for encrypted archives.
 
@@ -158,3 +158,7 @@ For frontend tests, start with a feature or the dashboard in `frontend/tests/`. 
 For browser tests, install Playwright's Chromium once from `frontend/` with `npx playwright install chromium`. Repeat after Playwright upgrades. Each test launches an isolated browser context and its own local FastAPI server on a temporary port. It uses the example profile and a disposable SQLite database with fictional data. No running dashboard or bank exports are required. Failure traces and screenshots stay under the ignored `frontend/test-results/` directory.
 
 After setup, use the project environment to run `python -B -m unittest discover -s tests` in the project root. Restart Python after backend changes. Refresh the page after frontend builds. Routine intake needs no frontend build.
+
+For database changes, update `database/models.py` and run `python -B -m database.migrations "describe the change"` to generate a revision in `migrations/versions/`. Review the generated operations, including constraints and any data changes. Keep existing revisions intact. Run `python -B -m database.migrations` to compare the upgraded schema with the models. Both commands use a temporary SQLite database.
+
+After rebuilding tables in a batch migration, check `PRAGMA foreign_key_list(table_name)` on an upgraded copy of a legacy database. SQLAlchemy can miss `ON DELETE CASCADE` on the inline foreign keys in versions 1 and 2.

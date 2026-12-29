@@ -10,6 +10,8 @@ import unittest
 from unittest.mock import patch
 
 import finance_db
+from database import migrations
+from migrations.versions import initial
 from settings import EXAMPLE_PATH, ROOT
 
 
@@ -42,12 +44,20 @@ class InitializationTests(unittest.TestCase):
         self.cli("reports")
         self.assertEqual(self.db.read_bytes(), original)
 
-    def test_version_one_upgrade_preserves_ledger(self):
-        self.cli("seed-demo")
-        with closing(finance_db.connect(self.db)) as db, db:
-            db.execute("DROP TABLE report_options")
+    def create_legacy_v1(self):
+        self.data.mkdir()
+        with closing(finance_db.connect(self.db, "rwc")) as db, db:
+            for statement in initial.DDL:
+                db.execute(statement)
             db.execute("PRAGMA user_version = 1")
-            before = finance_db.read_ledger(db, with_sources=True)
+            db.execute("INSERT INTO accounts VALUES ('card')")
+            db.execute("INSERT INTO exports VALUES ('test.csv')")
+            db.execute("INSERT INTO transactions (id, account, date) VALUES ('t1', 'card', '2026-01-01')")
+            db.execute("INSERT INTO transaction_sources VALUES ('t1', 'test.csv')")
+            return finance_db.read_ledger(db, with_sources=True)
+
+    def test_version_one_upgrade_preserves_ledger(self):
+        before = self.create_legacy_v1()
         self.cli("upgrade")
         self.cli("upgrade")
         with closing(finance_db.connect(self.db, "ro")) as db:
@@ -56,25 +66,25 @@ class InitializationTests(unittest.TestCase):
         self.assertEqual(len(list((self.data / "backups").glob("*.db"))), 1)
 
     def test_upgrade_rolls_back_and_keeps_snapshot(self):
-        self.cli("init")
+        self.create_legacy_v1()
+        original = self.db.read_bytes()
         self.enterContext(patch.object(finance_db, "DB", self.db))
         self.enterContext(patch.object(finance_db, "DATA_DIR", self.data))
-        current = finance_db.VERSION
-        target = current + 1
-        self.enterContext(patch.object(finance_db, "VERSION", target))
+        upgrade = migrations.command.upgrade
 
-        def bad_step(db):
-            db.execute("CREATE TABLE example (id INTEGER)")
+        def fail_after_ddl(*args):
+            upgrade(*args)
             raise ValueError("Failed migration")
 
-        with patch.object(finance_db, "MIGRATIONS", {target: bad_step}):
+        with patch.object(migrations.command, "upgrade", fail_after_ddl):
             with self.assertRaisesRegex(ValueError, "Failed migration"):
                 finance_db.upgrade()
-        with closing(finance_db.connect(self.db, "ro")) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], current)
-            self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name='example'").fetchone())
-        self.assertEqual(len(list((self.data / "backups").glob("*.db"))), 1)
-        with patch.object(finance_db, "MIGRATIONS", {target: lambda db: db.execute("CREATE TABLE example (id INTEGER)")}):
-            self.assertEqual(finance_db.upgrade(), target)
-            self.assertEqual(finance_db.upgrade(), target)
+        self.assertEqual(self.db.read_bytes(), original)
+        snapshots = list((self.data / "backups").glob("*.db"))
+        self.assertEqual(len(snapshots), 1)
+        with closing(finance_db.connect(snapshots[0], "ro")) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
+            self.assertFalse(migrations.is_current(db))
+        self.assertEqual(finance_db.upgrade(), migrations.HEAD)
+        self.assertEqual(finance_db.upgrade(), migrations.HEAD)
         self.assertEqual(len(list((self.data / "backups").glob("*.db"))), 2)

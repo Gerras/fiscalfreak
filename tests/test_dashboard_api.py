@@ -1,7 +1,6 @@
 """Exercise the HTTP contract with disposable data, including simultaneous saves."""
 import asyncio
 import csv
-from contextlib import closing
 import datetime as dt
 import importlib.util
 import json
@@ -11,6 +10,8 @@ import unittest
 from unittest.mock import patch
 
 import finance_db
+from database import migrations
+from database.connection import engine_for
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,9 +33,9 @@ class DashboardAPI(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(folder.cleanup)
         path = Path(folder.name) / "test.db"
         self.enterContext(patch.object(finance_db, "DB", path))
-        with closing(finance_db.connect(path, "rwc")) as db, db:
-            db.executescript(finance_db.SCHEMA)
-            db.execute(f"PRAGMA user_version={finance_db.VERSION}")
+        with engine_for(path, "rwc").begin() as connection:
+            migrations.upgrade(connection)
+            db = connection.connection.driver_connection
             finance_db.write_plan(db, None, 3, {"accounts": [], "allocations": []})
             finance_db.write_monthly(db, {
                 "asOf": "2026-01-15", "cash": 10000, "reserve": 1000,
