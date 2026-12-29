@@ -220,3 +220,46 @@ class SavingsPlan(Model):
 
 class SavingsData(Revision):
     plan: SavingsPlan
+
+
+class HouseholdDraft(Model):
+    name: str = Field(max_length=120)
+    firstMonth: str = Field(max_length=16)
+    cycleDay: str = Field(max_length=8)
+
+
+class AccountDraft(Model):
+    id: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
+    name: str = Field(max_length=120)
+    kind: Literal["cash", "chequing", "savings", "card", "other"]
+    institution: str = Field(max_length=120)
+    lastFour: str = Field(pattern=r"^[0-9]{0,4}$")
+    spending: bool
+    balance: str = Field(max_length=64)
+    balanceDate: str = Field(max_length=16)
+    closingDay: str = Field(max_length=8)
+    dueDay: str = Field(max_length=8)
+
+
+class OnboardingDraft(Model):
+    """Keep unfinished input as text until the plan is ready for validation."""
+    household: HouseholdDraft
+    accounts: list[AccountDraft] = Field(max_length=100)
+
+    @field_validator("accounts")
+    @classmethod
+    def unique_ids(cls, accounts):
+        if len({account.id for account in accounts}) != len(accounts):
+            raise ValueError("Duplicate account ID")
+        return accounts
+
+
+class DraftUpdate(Revision):
+    page: Literal["household", "accounts", "income"]
+    draft: OnboardingDraft
+
+
+class OnboardingState(Revision):
+    state: Literal["pristine", "draft", "demo", "established"]
+    page: Literal["household", "accounts", "income"]
+    draft: OnboardingDraft | None

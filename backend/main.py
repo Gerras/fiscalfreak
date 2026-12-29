@@ -12,9 +12,11 @@ import finance_db
 from analyze import cents, csv_text, read_report, read_spending
 from monthly import planner_snapshot
 from .local_docs import install_docs
+from .onboarding import read_onboarding, save_draft
 from .table_queries import review_page, spending_summary, transaction_page
 from .schemas import (
-    ApiError, Dashboard, MonthlyData, MonthlyPlan, MonthlyUpdate, Revision, SavingsData,
+    ApiError, Dashboard, DraftUpdate, MonthlyData, MonthlyPlan, MonthlyUpdate, OnboardingState,
+    Revision, SavingsData,
     ReviewPage, ReviewQuery, SpendingFilters, SpendingReport, SpendingSummary, SpendingTransaction,
     TransactionPage, TransactionQuery,
 )
@@ -77,6 +79,18 @@ WRITE_ERRORS = {
     409: {"model": ApiError, "description": "Another tab saved a newer revision"},
     "default": {"model": ApiError, "description": "Request failed"},
 }
+
+
+@app.get("/api/onboarding", operation_id="getOnboarding", responses=READ_ERRORS)
+def onboarding() -> OnboardingState:
+    with finance_db.transaction() as connection:
+        return read_onboarding(connection)
+
+
+@app.put("/api/onboarding/draft", operation_id="saveOnboardingDraft", responses=WRITE_ERRORS)
+def save_onboarding(update: DraftUpdate) -> OnboardingState:
+    with finance_db.transaction(write=True) as connection:
+        return save_draft(connection, update)
 
 
 @app.get("/api/dashboard", operation_id="getDashboard", responses=READ_ERRORS)

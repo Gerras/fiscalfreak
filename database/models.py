@@ -206,6 +206,16 @@ class Household(Base):
     reserve_cents: Mapped[int | None]
 
 
+class Draft(Base):
+    __tablename__ = "onboarding_draft"
+    __table_args__ = (CheckConstraint("revision > 0"),)
+
+    id: Mapped[int] = mapped_column(ForeignKey("household.id"), primary_key=True)
+    revision: Mapped[int]
+    page: Mapped[str] = mapped_column(Text)
+    payload: Mapped[str] = mapped_column(Text)
+
+
 class PlanAccount(Base):
     __tablename__ = "plan_accounts"
     __table_args__ = (CheckConstraint("spending IN (0,1)"),)
