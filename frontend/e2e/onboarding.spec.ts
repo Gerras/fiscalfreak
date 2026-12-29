@@ -28,5 +28,6 @@ test("save, revise and finish a first plan, then reopen it without browser state
   await plan.expectReview({ forecast: "$3,200.00", savings: "$200.00" });
   await plan.acknowledgeAndFinish();
   await plan.expectDashboard("$100.00");
+  await plan.expectOpeningSavings("1200.00");
   await plan.reopenDashboard(browser, serverOrigin, "$100.00");
 });

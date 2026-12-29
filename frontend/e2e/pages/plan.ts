@@ -169,6 +169,14 @@ export class Plan {
     ).toHaveCount(0);
   }
 
+  /** Open the editor before reloading to catch stale drafts from the pre-setup dashboard. */
+  async expectOpeningSavings(balance: string) {
+    await this.page.getByRole("tab", { name: "Savings & Investments" }).click();
+    await expect(this.page.getByRole("spinbutton", { name: "Rainy day amount" })).toHaveValue(
+      balance,
+    );
+  }
+
   /** Request setup in a clean context to verify durable completion on the same server. */
   async reopenDashboard(browser: Browser, serverOrigin: string, budget: string) {
     await test.step("Reopen from a new browser context", async () => {

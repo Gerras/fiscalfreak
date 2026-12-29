@@ -3,8 +3,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import type { FinishedPlan, OnboardingState, ReviewIssue } from "../api/generated";
 import {
+  getDashboardQueryKey,
+  getMonthlyQueryKey,
   getOnboardingQueryKey,
   getOnboardingReviewOptions,
+  getSavingsQueryKey,
 } from "../api/generated/@tanstack/react-query.gen";
 import { useAppForm } from "../forms/form";
 import { newHousehold } from "./HouseholdFields";
@@ -80,6 +83,10 @@ export function useWizard(
           revision: saved.revision,
           acknowledged: value.acknowledged,
         });
+        // Editors take their initial state on mount. A background refetch arrives too late.
+        client.removeQueries({ queryKey: getDashboardQueryKey() });
+        client.removeQueries({ queryKey: getMonthlyQueryKey() });
+        client.removeQueries({ queryKey: getSavingsQueryKey() });
         guard.current = null;
         onFinish(result);
         await client.cancelQueries({ queryKey: getOnboardingQueryKey() });
