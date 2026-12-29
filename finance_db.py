@@ -11,6 +11,11 @@ from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
+
+from database.connection import connect, engine_for
+from database.models import MonthlyPlan, Savings
 from settings import DATA_DIR, ROOT
 
 DB = DATA_DIR / "finance.db"
@@ -86,13 +91,6 @@ CREATE TABLE statements (source TEXT PRIMARY KEY, card TEXT, due TEXT, amount_ce
 RULE_TABLES = {"merchants": "merchant_rules", "recurring": "recurring"}
 
 
-def connect(path, mode="rw"):
-    db = sqlite3.connect(f"{path.resolve().as_uri()}?mode={mode}", uri=True, timeout=15)
-    db.row_factory = sqlite3.Row
-    db.execute("PRAGMA foreign_keys = ON")
-    return db
-
-
 def backup():
     folder = DATA_DIR / "backups"
     folder.mkdir(exist_ok=True)
@@ -106,15 +104,27 @@ def backup():
 
 
 @contextmanager
-def session(write=False, snapshot=False):
+def _transaction(write=False, snapshot=False):
     """Hold a consistent read snapshot or serialize the entire read-modify-write."""
-    with closing(connect(DB, "rw" if write else "ro")) as db, db:
-        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-        if db.execute("PRAGMA user_version").fetchone()[0] != VERSION:
-            raise ValueError("Unsupported finance.db version")
-        if snapshot:
-            backup()
-        yield db
+    engine = engine_for(DB, "rw" if write else "ro")
+    try:
+        with engine.begin() as connection:
+            db = connection.connection.driver_connection
+            if db.execute("PRAGMA user_version").fetchone()[0] != VERSION:
+                raise ValueError("Unsupported finance.db version")
+            if snapshot:
+                backup()
+            yield connection
+    except DBAPIError as error:
+        # The CLI and HTTP handlers expect sqlite3 errors without SQL or bound values.
+        raise error.orig from None
+
+
+@contextmanager
+def session(write=False, snapshot=False):
+    """Expose the same driver connection to existing sqlite3 queries."""
+    with _transaction(write, snapshot) as connection:
+        yield connection.connection.driver_connection
 
 
 def read_rules(db, name):
@@ -243,14 +253,14 @@ def write_plan(db, month, revision, plan):
 
 
 def update_plan(month, revision, plan):
-    with session(write=True) as db:
+    with _transaction(write=True) as connection:
         if month is None:
-            current = db.execute("SELECT revision FROM savings").fetchone()
+            query = select(Savings.revision)
         else:
-            current = db.execute("SELECT revision FROM monthly_plans WHERE month=?", (month,)).fetchone()
-        if (current[0] if current else 0) != revision:
+            query = select(MonthlyPlan.revision).where(MonthlyPlan.month == month)
+        if (connection.scalar(query) or 0) != revision:
             return False
-        write_plan(db, month, revision + 1, plan)
+        write_plan(connection.connection.driver_connection, month, revision + 1, plan)
         return True
 
 
