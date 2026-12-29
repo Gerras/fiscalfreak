@@ -9,14 +9,18 @@ from settings import HOST, PORT, ROOT
 ADDRESS = (HOST, PORT)
 
 
-def validate_plan(plan):
+def validate_plan(plan, *, bill_indices=None):
     if not isinstance(plan, dict):
         raise ValueError("Invalid plan")
     for key, value in plan.items():
-        if re.fullmatch(r"(midmonth|include|carry)-[0-8]", key):
+        field, _, index = key.partition("-")
+        if index and (not re.fullmatch(r"0|[1-9][0-9]{0,18}", index)
+                      or (bill_indices is not None and int(index) not in bill_indices)):
+            raise ValueError("Unknown bill")
+        if index and field in ("midmonth", "include", "carry"):
             if type(value) is not bool:
                 raise ValueError("Invalid bill setting")
-        elif re.fullmatch(r"cash|reserve|(amount|remaining)-[0-8]", key):
+        elif key in ("cash", "reserve") or (index and field in ("amount", "remaining")):
             if type(value) is not int or abs(value) > 10**12 or (key != "cash" and value < 0):
                 raise ValueError("Invalid amount")
         else:

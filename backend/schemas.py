@@ -155,6 +155,8 @@ class Statement(Model):
 
 
 class BillDefaults(Model):
+    index: int
+    spending: bool
     card: bool
     midmonth: bool
     include: bool
@@ -162,12 +164,30 @@ class BillDefaults(Model):
     excludeFrom: str | None
 
 
+class BillMonth(Model):
+    amount: int | None
+    remaining: int | None
+    due: str | None
+    awaitingStatement: bool
+
+
+class MonthlyContribution(Model):
+    id: str
+    name: str
+    due: str
+    remaining: int
+    spending: bool
+
+
 class MonthlySnapshot(Model):
     asOf: str
     paidThrough: str | None = None
     names: list[str]
     billDefaults: list[BillDefaults]
-    sheetUrl: str | None
+    billMonths: dict[str, dict[int, BillMonth]]
+    contributions: dict[str, list[MonthlyContribution]]
+    spendingCash: bool
+    initialMonth: str | None
     firstMonth: str
     cash: int | None
     reserve: int | None
@@ -185,7 +205,7 @@ class Revision(Model):
 class MonthlyPlan(Revision):
     plan: dict[str, StrictInt | StrictBool] = Field(
         description="Only local overrides. cash and reserve are cents. amount-N and remaining-N are "
-                    "cents, and midmonth-N, include-N and carry-N are booleans for bill indices 0–8."
+                    "cents, and midmonth-N, include-N and carry-N are booleans for saved bill indices."
     )
 
     @field_validator("plan")

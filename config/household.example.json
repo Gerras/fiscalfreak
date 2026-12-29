@@ -1,8 +1,4 @@
 {
-  "googleSheets": {
-    "documentId": "",
-    "monthlyTabId": ""
-  },
   "accounts": [
     {
       "id": "example-scotia-visa-1234",
@@ -38,70 +34,59 @@
     "bills": [
       {
         "name": "Card A",
-        "sheetLabel": "card a",
         "midmonth": true,
         "include": true,
         "carry": false
       },
       {
         "name": "Rent",
-        "sheetLabel": "rent",
         "midmonth": true,
         "include": true,
         "carry": true
       },
       {
         "name": "Utilities",
-        "sheetLabel": "utilities",
         "midmonth": true,
         "include": false,
         "carry": true
       },
       {
         "name": "Internet",
-        "sheetLabel": "internet",
         "midmonth": true,
         "include": true,
         "carry": true
       },
       {
         "name": "Phone",
-        "sheetLabel": "phone",
         "midmonth": true,
         "include": true,
         "carry": true
       },
       {
         "name": "Card B",
-        "sheetLabel": "card b",
         "midmonth": true,
         "include": true,
         "carry": false
       },
       {
         "name": "Card C",
-        "sheetLabel": "card c",
         "midmonth": true,
         "include": true,
         "carry": false
       },
       {
         "name": "Insurance",
-        "sheetLabel": "insurance",
         "midmonth": false,
         "include": true,
         "carry": true
       },
       {
         "name": "Transport",
-        "sheetLabel": "transport",
         "midmonth": false,
         "include": true,
         "carry": true
       }
     ],
-    "firstMonth": "2000-01",
-    "cashLabel": "chequing",
-    "reserveLabel": "reserve"
+    "firstMonth": "2000-01"
   }
 }

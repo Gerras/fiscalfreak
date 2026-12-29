@@ -11,9 +11,12 @@ import { SaveBar } from "../components/SaveBar";
 import { Alert, Card, CurrencyInput, inputClass } from "../components/ui";
 import { localMonth, money, saveError } from "../utils";
 import { MonthlyBills } from "./MonthlyBills";
+import { CashPosition } from "./MonthlyCash";
 import { History } from "./MonthlyHistory";
-import { defaultPlan, editField, type Overrides, type Plans, totals } from "./monthlyPlan";
+import { defaultPlan, editField, type Overrides, type Plans } from "./monthlyPlan";
+import { totals } from "./monthlyTotals";
 
+/** Load locally saved plans and any imported history. */
 export function Monthly() {
   const { data, isPending } = useQuery(getMonthlyOptions());
   if (isPending) {
@@ -23,14 +26,23 @@ export function Monthly() {
     return <Alert>Local overrides could not be loaded. Refresh to try again.</Alert>;
   }
   if (!data.snapshot) {
-    return <Alert>Refresh the Monthly sheet during intake to load your bills.</Alert>;
+    return <Alert>Monthly plans are unavailable. Refresh to try again.</Alert>;
   }
   return <Planner source={data.snapshot} plans={data.plans} />;
 }
 
 /** Keep draft overrides local until the user saves or discards the selected month. */
 function Planner({ source, plans }: { source: MonthlySnapshot; plans: Plans }) {
-  const [month, setMonth] = useState(localMonth);
+  const [month, setMonth] = useState(() => {
+    const today = localMonth();
+    if (source.initialMonth && (source.initialMonth > today || Object.keys(plans).length <= 1)) {
+      return source.initialMonth;
+    }
+    if (today < source.firstMonth) {
+      return source.firstMonth;
+    }
+    return today;
+  });
   const [edits, setEdits] = useState<Overrides>(() => plans[month]?.plan ?? {});
   const [invalid, setInvalid] = useState("");
   const queryClient = useQueryClient();
@@ -49,12 +61,15 @@ function Planner({ source, plans }: { source: MonthlySnapshot; plans: Plans }) {
   });
   const { base, cashSource, confirmed, notes, warnings } = defaultPlan(source, plans, month);
   const fields = { ...base, ...edits };
-  const summary = totals(fields, source.names.length, confirmed);
+  const summary = totals(fields, source, month);
+  const balanceLabel = source.spendingCash ? "Spending cash" : "Chequing balance";
+  const contributions = source.contributions[month] ?? [];
   const saved = plans[month]?.plan ?? {};
   const dirty =
     Object.keys(edits).length !== Object.keys(saved).length ||
     Object.keys(edits).some((key) => edits[key] !== saved[key]);
 
+  /** Restore the last saved edits for this month. */
   function openMonth(key: string) {
     setMonth(key);
     setEdits(plans[key]?.plan ?? {});
@@ -62,6 +77,7 @@ function Planner({ source, plans }: { source: MonthlySnapshot; plans: Plans }) {
     save.reset();
   }
 
+  /** Confirm before discarding changes to the selected month. */
   function chooseMonth(key: string) {
     if (save.isPending || !/^20\d\d-(0[1-9]|1[0-2])$/.test(key) || key < source.firstMonth) {
       return;
@@ -73,11 +89,13 @@ function Planner({ source, plans }: { source: MonthlySnapshot; plans: Plans }) {
     document.getElementById("monthly")?.scrollIntoView();
   }
 
+  /** Apply a change to the draft only. */
   function change(key: string, value: number | boolean | null) {
     save.reset();
     setEdits((current) => editField(base, current, key, value));
   }
 
+  /** Render a currency input with a visible indicator for local edits. */
   function amount(key: string, label: string) {
     const balance = key === "cash" || key === "reserve";
     return (
@@ -112,7 +130,7 @@ function Planner({ source, plans }: { source: MonthlySnapshot; plans: Plans }) {
           dirty={dirty}
           invalid={!!invalid}
           saving={save.isPending}
-          saved={save.isSuccess || Object.keys(saved).length > 0}
+          saved={save.isSuccess || Object.hasOwn(plans, month)}
           error={save.isError ? saveError(save.error) : undefined}
           undo={() => openMonth(month)}
           save={() =>
@@ -132,7 +150,8 @@ function Planner({ source, plans }: { source: MonthlySnapshot; plans: Plans }) {
           <CashPosition summary={summary} />
           <Card title="Cash on hand">
             <label htmlFor="cash" className="block text-sm font-semibold">
-              Chequing balance{amount("cash", "Chequing balance")}
+              {balanceLabel}
+              {amount("cash", balanceLabel)}
               <span id="cash-source" className="mt-1 block text-xs font-normal text-muted">
                 {cashSource}
               </span>
@@ -141,10 +160,20 @@ function Planner({ source, plans }: { source: MonthlySnapshot; plans: Plans }) {
               Reserve to keep{amount("reserve", "Reserve to keep")}
             </label>
             <p className="mt-4 text-sm text-muted">
-              Update chequing after a payment clears. Marking a bill paid only clears its remaining
+              Update cash after a payment clears. Marking a bill paid only clears its remaining
               amount.
             </p>
           </Card>
+          {contributions.length > 0 && (
+            <Card title="Scheduled savings">
+              {contributions.map(({ id, name, due, remaining, spending }) => (
+                <p key={id} className="text-sm">
+                  {name} · {due} · {money(remaining)} still due
+                  {!spending && " · Outside spending cash"}
+                </p>
+              ))}
+            </Card>
+          )}
         </div>
         <MonthlyBills
           source={source}
@@ -166,54 +195,5 @@ function Planner({ source, plans }: { source: MonthlySnapshot; plans: Plans }) {
         disabled={save.isPending}
       />
     </>
-  );
-}
-
-function CashPosition({ summary }: { summary: ReturnType<typeof totals> }) {
-  const { endLeft, midLeft, due, mid, incomplete, missingMid } = summary;
-  return (
-    <section aria-live="polite" className="rounded-2xl bg-emerald-950 p-5 text-white sm:p-6">
-      <p id="end-label" className="text-sm text-emerald-100">
-        {endLeft != null && endLeft < 0 ? "Shortfall" : "Left"} after bills and reserve
-      </p>
-      <strong
-        id="end-left"
-        className={`mt-1 block text-3xl font-semibold tracking-tight ${endLeft != null && endLeft < 0 ? "text-orange-200" : ""}`}
-      >
-        {money(endLeft)}
-      </strong>
-      <dl className="mt-5 space-y-3 text-sm">
-        <div className="flex items-center justify-between gap-2 border-b border-emerald-800 pb-4">
-          <dt id="mid-label">
-            {midLeft != null && midLeft < 0 ? "Shortfall" : "Left"} by the 15th
-          </dt>
-          <dd
-            id="mid-left"
-            className={`font-semibold ${midLeft != null && midLeft < 0 ? "text-orange-200" : ""}`}
-          >
-            {money(midLeft)}
-          </dd>
-        </div>
-        <div className="flex justify-between gap-2">
-          <dt>Due by the 15th</dt>
-          <dd id="mid-due" className="font-semibold">
-            {money(mid)}
-            {missingMid && " + ?"}
-          </dd>
-        </div>
-        <div className="flex justify-between gap-2">
-          <dt>Still due this month</dt>
-          <dd id="end-due" className="font-semibold">
-            {money(due)}
-            {incomplete && " + ?"}
-          </dd>
-        </div>
-      </dl>
-      {incomplete && (
-        <p id="missing-bills" className="mt-3 text-sm text-orange-200">
-          Enter the missing amounts still due to finish the calculation.
-        </p>
-      )}
-    </section>
   );
 }

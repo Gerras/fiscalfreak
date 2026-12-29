@@ -275,6 +275,22 @@ class DashboardAPI(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.put("/monthly", json=update)).json(), {"revision": 2})
         self.assertEqual((await self.client.get("/monthly")).json()["2026-01"]["plan"], {})
 
+    async def test_new_bill_indices_follow_saved_rows_and_remain_editable(self):
+        with finance_db.session(write=True) as db:
+            db.executemany("INSERT INTO bills (id, position, name) VALUES (?, ?, ?)",
+                           ((str(i), i, f"Utility {i}") for i in range(12)))
+            db.execute("INSERT INTO bill_months (month, bill_id, amount_cents, remaining_cents, due) "
+                       "VALUES ('2027-03', '11', 120, 20, '2027-03-16')")
+        update = {"month": "2027-03", "revision": 0, "plan": {"remaining-11": 0}}
+        self.assertEqual((await self.client.put("/api/monthly", json=update)).status_code, 200)
+        data = (await self.client.get("/api/monthly")).json()
+        self.assertEqual(data["snapshot"]["names"][-1], "Utility 11")
+        self.assertEqual(data["snapshot"]["billMonths"]["2027-03"]["11"]["remaining"], 20)
+        self.assertEqual(data["plans"]["2027-03"]["plan"], {"remaining-11": 0})
+        update.update(revision=1, plan={"remaining-12": 1})
+        self.assertEqual((await self.client.put("/api/monthly", json=update)).status_code, 400)
+        self.assertEqual((await self.client.get("/api/monthly")).json(), data)
+
     async def test_savings_conflict_preserves_winner(self):
         plans = [
             {"accounts": [{"name": "Current", "amount": amount}],

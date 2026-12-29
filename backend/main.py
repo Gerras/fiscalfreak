@@ -138,8 +138,9 @@ def review(query: ReviewQuery = Query()) -> ReviewPage:
 
 @app.get("/api/monthly", operation_id="getMonthly", responses=READ_ERRORS)
 def monthly() -> MonthlyData:
-    with finance_db.session() as db:
-        return MonthlyData(snapshot=planner_snapshot(db), plans=finance_db.read_plans(db))
+    with finance_db.transaction() as connection:
+        db = connection.connection.driver_connection
+        return MonthlyData(snapshot=planner_snapshot(connection), plans=finance_db.read_plans(db))
 
 
 @app.get("/monthly", include_in_schema=False)
@@ -167,7 +168,10 @@ def save(month: str | None, revision: int, plan: dict) -> Revision:
 @app.put("/api/monthly", operation_id="saveMonthly", responses=WRITE_ERRORS)
 @app.put("/monthly", include_in_schema=False)
 def save_monthly(update: MonthlyUpdate) -> Revision:
-    return save(update.month, update.revision, update.plan)
+    try:
+        return save(update.month, update.revision, update.plan)
+    except ValueError as error:
+        raise HTTPException(400, "Invalid monthly plan") from error
 
 
 @app.put("/api/savings", operation_id="saveSavings", responses=WRITE_ERRORS)

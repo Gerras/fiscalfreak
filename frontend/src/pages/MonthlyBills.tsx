@@ -3,7 +3,8 @@ import type { MonthlySnapshot } from "../api/generated";
 import { DataTable, type TableColumn } from "../components/table/DataTable";
 import { Button, Card } from "../components/ui";
 import { money } from "../utils";
-import { type Fields, labels, type Overrides, settings, type totals } from "./monthlyPlan";
+import { type Fields, labels, type Overrides, settings } from "./monthlyPlan";
+import type { totals } from "./monthlyTotals";
 
 /** Edit full and remaining bill amounts, payment flags and monthly settings. */
 export function MonthlyBills({
@@ -35,7 +36,12 @@ export function MonthlyBills({
     return money(value);
   }
 
-  const bills = source.names.map((name, i) => ({ name, i }));
+  const bills = source.names
+    .map((name, position) => ({ name, position, i: source.billDefaults[position].index }))
+    .filter(({ i }) => Object.hasOwn(fields, `amount-${i}`));
+  if (bills.length === 0) {
+    return <Card title="Bills">No bills due this month.</Card>;
+  }
   /** Preserve each bill’s original position for the indexed plan fields. */
   type Bill = (typeof bills)[number];
   const billColumns: TableColumn<Bill>[] = [
@@ -46,13 +52,14 @@ export function MonthlyBills({
       value: (bill) => bill.name,
       headerClassName: "w-[36%] px-1 py-3 sm:w-[42%]",
       cellClassName: "font-medium wrap-anywhere max-sm:col-span-3 sm:px-1 sm:py-3",
-      cell: ({ name, i }) => (
+      cell: ({ name, position }) => (
         <>
           {name}
           <small
-            className={`mt-1 block text-xs font-normal ${source.billDefaults[i].card && !notes[i].startsWith("Statement") ? "text-amber-800" : "text-muted"}`}
+            className={`mt-1 block text-xs font-normal ${source.billDefaults[position].card && !notes[position].startsWith("Statement") ? "text-amber-800" : "text-muted"}`}
           >
-            {notes[i]}
+            {notes[position]}
+            {!source.billDefaults[position].spending && " · Outside spending cash"}
           </small>
         </>
       ),
@@ -149,7 +156,7 @@ export function MonthlyBills({
         rows={bills}
         columns={billColumns}
         bodyId="plan-bills"
-        rowId={(row) => row.name}
+        rowId={(row) => String(row.i)}
         tableClassName="table-fixed [&_thead]:bg-paper [&_thead]:text-xs [&_thead]:text-muted max-sm:[&_thead]:sr-only"
         rowProps={() => ({
           className:
@@ -169,7 +176,7 @@ export function MonthlyBills({
           rows={bills}
           columns={settingsColumns}
           bodyId="plan-options"
-          rowId={(row) => row.name}
+          rowId={(row) => String(row.i)}
           tableClassName="[&_thead]:bg-paper [&_thead]:text-xs [&_thead]:text-muted"
           rowProps={() => ({ className: "border-b border-line" })}
         />
@@ -180,8 +187,8 @@ export function MonthlyBills({
           <div id="plan-changes" className="space-y-2">
             {Object.entries(edits).map(([key, value]) => {
               const [field, index] = key.split("-");
-              const name =
-                index == null ? labels[field] : `${source.names[Number(index)]} · ${labels[field]}`;
+              const bill = bills.find(({ i }) => i === Number(index));
+              const name = index == null ? labels[field] : `${bill?.name} · ${labels[field]}`;
               return (
                 <div
                   key={key}

@@ -285,7 +285,8 @@ def write_reports(output, result, review, selected):
     return len(selected), len(review), result["net"]
 
 
-def analyze(db, args=None, *, migrate=False, reports_only=False):
+def analyze(connection, args=None, *, migrate=False, reports_only=False):
+    db = connection.connection.driver_connection
     if reports_only:
         return write_reports(DATA_DIR / 'reports', *read_report(db, with_sources=True))
 
@@ -305,7 +306,7 @@ def analyze(db, args=None, *, migrate=False, reports_only=False):
         # Keep canonical transactions independent of the selected report window.
         summary(rows, coverage, finance_db.ReportOptions(), recurring)
         finance_db.save_transactions(db, rows)
-        planner_inputs(imports, db, refresh=True)
+        planner_inputs(imports, connection, refresh=True, migrate=migrate)
     if migrate:
         return
 
@@ -324,8 +325,8 @@ def main():
         ap.error('start must not follow end')
     intake = a.imports.resolve() == (DATA_DIR / 'imports').resolve()
     try:
-        with finance_db.session(write=intake, snapshot=intake) as db:
-            count, flagged, net = analyze(db, a)
+        with finance_db.transaction(write=intake, snapshot=intake) as connection:
+            count, flagged, net = analyze(connection, a)
         print(f'{count} normalized transactions; {flagged} flagged; net {money(net)}. Reports: {a.output}')
     except (OSError, sqlite3.Error, ValueError, KeyError, ArithmeticError) as error:
         ap.error(str(error))
