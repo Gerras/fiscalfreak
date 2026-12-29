@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@source not "../tests";
+@source not "../e2e";
 
 @theme {
   --font-sans: "Segoe UI", system-ui, sans-serif;

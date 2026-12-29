@@ -1,41 +1,7 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import { assert, test } from "vitest";
 import { defaultPlan, editField, totals } from "../src/pages/monthlyPlan.ts";
 
-function snapshot() {
-  return {
-    asOf: "2026-12-14",
-    cash: 100000,
-    reserve: 25000,
-    paidThrough: "2026-11",
-    names: [
-      "Card A",
-      "Rent",
-      "Utilities",
-      "Phone",
-      "Internet",
-      "Card B",
-      "Card C",
-      "Insurance",
-      "Childcare",
-    ],
-    billDefaults: Array.from({ length: 9 }, (_, index) => ({
-      card: [0, 5, 6].includes(index),
-      midmonth: index < 7,
-      include: index !== 2,
-      carry: ![0, 5, 6].includes(index),
-      excludeFrom: null,
-    })),
-    remaining: [null, null, null, null, null, null, null, 300, 500],
-    history: {
-      "2026-11": [1200, 4000, 600, 500, 400, 300, 200, 300, 500, 7400],
-      "2026-12": [1200, 4000, 600, 500, 400, 300, 200, 300, 500, 7400],
-    },
-    balances: { "2026-12-10": 50000 },
-    statements: [],
-    skipped: 0,
-  };
-}
+import { snapshot } from "./snapshot";
 
 test("cash, mid-month and history totals use their own bill settings", () => {
   const { base } = defaultPlan(snapshot(), {}, "2026-12");

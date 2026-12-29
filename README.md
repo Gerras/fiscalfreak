@@ -138,6 +138,15 @@ Spending requests require a `period=YYYY-MM` key from the dashboard. Summary and
 | `npm.cmd run format` | Format frontend code with Biome |
 | `npm.cmd run typecheck` | Regenerate the API client and check TypeScript |
 | `npm.cmd run check` | Run lint, type checking and frontend tests locally |
-| `npm.cmd test` | Run synthetic planner tests |
+| `npm.cmd test` | Run the Vitest suite once |
+| `npm.cmd run test:watch` | Re-run tests while editing |
+| `npm.cmd run test:coverage` | Show V8 coverage and write `frontend/coverage/index.html` |
+| `npm.cmd run test:e2e` | Build the app and run the Chromium happy paths |
+| `npm.cmd run test:e2e:ui` | Build and open the interactive Playwright runner |
+| `npm.cmd run check:all` | Run Biome, type checking, the production build, Vitest and Playwright |
+
+For frontend tests, start with a feature or the dashboard in `frontend/tests/`. Use React Testing Library and user-event to check what a user can see and do. The `renderPage` helper creates a fresh TanStack Query cache. MSW intercepts requests from the generated client in jsdom, using fictional responses from `tests/fixtures.ts`. Override individual responses with `server.use` for failures and edge cases. Unhandled requests fail the test. Use small unit tests for calculation and URL rules. Coverage is diagnostic and excludes generated code and startup wiring.
+
+For browser tests, install Playwright's Chromium once from `frontend/` with `npx.cmd playwright install chromium`. Repeat after Playwright upgrades. Each test launches an isolated browser context and its own local FastAPI server on a temporary port. It uses the example profile and a disposable SQLite database with fictional data. No running dashboard or bank exports are required. Failure traces and screenshots stay under the ignored `frontend/test-results/` directory.
 
 After setup, run `.\.venv\Scripts\python.exe -B -m unittest discover -s tests` in the project root. Restart Python after backend changes. Refresh the page after frontend builds. Routine intake needs no frontend build.
