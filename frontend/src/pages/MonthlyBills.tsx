@@ -28,7 +28,7 @@ export function MonthlyBills({
   change: (key: string, value: number | boolean | null) => void;
 }) {
   /** Format overrides as payment amounts or settings. */
-  function describe(value: number | boolean | null) {
+  function formatOverride(value: number | boolean | null) {
     if (typeof value === "boolean") {
       return value ? "Yes" : "No";
     }
@@ -188,10 +188,10 @@ export function MonthlyBills({
                   className="flex flex-wrap items-center justify-between gap-2 text-sm"
                 >
                   <span>
-                    {name} · {describe(value)}
+                    {name} · {formatOverride(value)}
                   </span>
                   <Button onClick={() => change(key, null)}>
-                    Use default {describe(base[key])}
+                    Use default {formatOverride(base[key])}
                   </Button>
                 </div>
               );
