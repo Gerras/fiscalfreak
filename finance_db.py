@@ -11,10 +11,11 @@ from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import plan_records
 from settings import DATA_DIR, ROOT
 
 DB = DATA_DIR / "finance.db"
-VERSION = 2
+VERSION = 3
 REPORT_OPTIONS_SCHEMA = """
 CREATE TABLE report_options (
     id INTEGER PRIMARY KEY CHECK(id=1), start TEXT, end TEXT,
@@ -82,7 +83,7 @@ CREATE TABLE savings_entries (
 );
 CREATE TABLE balances (date TEXT PRIMARY KEY, amount_cents INTEGER);
 CREATE TABLE statements (source TEXT PRIMARY KEY, card TEXT, due TEXT, amount_cents INTEGER);
-""" + REPORT_OPTIONS_SCHEMA
+""" + REPORT_OPTIONS_SCHEMA + plan_records.SCHEMA
 RULE_TABLES = {"merchants": "merchant_rules", "recurring": "recurring"}
 
 
@@ -142,7 +143,13 @@ def write_rules(db, name, rules):
     allowed = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
     allowed -= {"position", "fields", "amount_cents", "amount_is_integer"}
     db.execute(f"DELETE FROM {table}")
+    ids = {}
     for position, item in enumerate(rules):
+        if name == "recurring" and isinstance(item, dict) and "id" in item:
+            item = item.copy()
+            ids[position] = item.pop("id")
+            if not isinstance(ids[position], str):
+                raise ValueError("Invalid recurring ID")
         if not isinstance(item, dict) or set(item) - (allowed | {"amount"}):
             raise ValueError(f"Invalid {name} entry {position}")
         if name == "merchants":
@@ -176,6 +183,7 @@ def write_rules(db, name, rules):
     if name == "recurring":
         recurring_forecast(rules, dt.date.today())
         watched_merchants(rules)
+        plan_records.sync_services(db, ids)
     db.execute("""INSERT INTO rule_revisions VALUES (?, 1)
                   ON CONFLICT(name) DO UPDATE SET revision = revision + 1""", (name,))
 
@@ -393,17 +401,33 @@ def is_pristine(db):
     """Only a fresh, untouched database can be replaced by demo or restored data."""
     if db.execute("PRAGMA user_version").fetchone()[0] != VERSION:
         return False
+    return not has_legacy_data(db) and not any(
+        db.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone() for table in plan_records.TABLES
+    )
+
+
+def has_legacy_data(db):
     if read_savings(db) != empty_savings():
-        return False
+        return True
     if dict(db.execute("SELECT name, revision FROM rule_revisions")) != dict.fromkeys(RULE_TABLES, 1):
-        return False
+        return True
     for name in ("report_options", "accounts", "exports", "source_rows", "coverage", "transactions",
                  "transaction_sources", "merchant_rules", "recurring", "monthly_snapshot",
                  "monthly_remaining", "monthly_history", "monthly_payments", "monthly_plans",
                  "monthly_overrides", "balances", "statements"):
         if db.execute(f"SELECT 1 FROM {name} LIMIT 1").fetchone():
-            return False
-    return True
+            return True
+    return False
+
+
+def migrate_records(db):
+    plan_records.create_tables(db)
+    demo = ([row[0] for row in db.execute("SELECT name FROM exports")] == [DEMO_EXPORT]
+            and {row[0] for row in db.execute("SELECT id FROM accounts")} == {"demo-bank", "demo-card"})
+    plan_records.initialize(db, established=has_legacy_data(db), demo=demo)
+
+
+MIGRATIONS[3] = migrate_records
 
 
 def verify_database(db):
@@ -470,6 +494,7 @@ def seed_demo(db):
     options = ReportOptions(as_of=today)
     summary(rows, coverage, options, demo["recurring"])
     save_transactions(db, rows)
+    plan_records.initialize(db, established=False, demo=True)
 
 
 def initialize(action):
@@ -494,12 +519,15 @@ def initialize(action):
             if action == "migrate":
                 seed(db)
                 analyze(db, migrate=True)
+                plan_records.initialize(db, established=True, demo=False)
             else:
                 for name in RULE_TABLES:
                     write_rules(db, name, [])
                 write_plan(db, None, **empty_savings())
                 if action == "seed-demo":
                     seed_demo(db)
+                else:
+                    plan_records.initialize(db, established=False, demo=False)
             verify_database(db)
         # Publish only after commit, without replacing another process's database.
         DB.hardlink_to(path)
@@ -514,9 +542,16 @@ def edit_rules(action, name, path):
     with session(write=action == "import", snapshot=action == "import") as db:
         revision = db.execute("SELECT revision FROM rule_revisions WHERE name=?", (name,)).fetchone()[0]
         token = f"{name}:{revision}"
+        if name == "recurring":
+            token += ":ids"
         if action == "export":
+            rules = read_rules(db, name)
+            if name == "recurring":
+                ids = dict(db.execute("SELECT legacy_position, id FROM services WHERE legacy_position IS NOT NULL"))
+                for position, item in enumerate(rules):
+                    item["id"] = ids[position]
             with path.open("x", encoding="utf-8") as file:
-                json.dump(read_rules(db, name), file, indent=2, ensure_ascii=False)
+                json.dump(rules, file, indent=2, ensure_ascii=False)
             with sidecar.open("x", encoding="utf-8") as file:
                 file.write(token)
         else:

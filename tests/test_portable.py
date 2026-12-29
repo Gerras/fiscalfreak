@@ -84,3 +84,26 @@ class PortableTests(unittest.TestCase):
         self.assertFalse(self.destination.exists())
         with closing(finance_db.connect(finance_db.DB, "ro")) as db:
             self.assertTrue(finance_db.is_pristine(db))
+
+    def test_restore_v2_preserves_legacy_plan_without_seeding_example(self):
+        self.select(self.source, self.profile)
+        with closing(finance_db.connect(finance_db.DB)) as db, db:
+            for table in reversed(finance_db.plan_records.TABLES):
+                db.execute(f"DROP TABLE {table}")
+            db.execute("PRAGMA user_version = 2")
+            db.execute("INSERT INTO accounts VALUES ('ledger-only')")
+            finance_db.write_plan(db, "2027-03", 3, {"remaining-0": 0, "amount-0": 15000})
+            finance_db.write_monthly(db, dict(asOf="2027-03-10", cash=40000, reserve=0,
+                                              remaining=[None] * 9, history={"2027-02": [None] * 10}))
+            before = finance_db.read_monthly(db), finance_db.read_plans(db)
+        older = archive.pack(self.root / "old.hfb", password=self.password)
+        self.select(self.target, self.destination)
+        archive.restore(older, password=self.password)
+        with finance_db.session() as db:
+            self.assertEqual((finance_db.read_monthly(db), finance_db.read_plans(db)), before)
+            self.assertEqual(db.execute("SELECT state FROM household").fetchone()[0], "established")
+            self.assertEqual(db.execute("SELECT id FROM plan_accounts").fetchone()[0], "ledger-only")
+            self.assertEqual(db.execute("SELECT count(*) FROM bills").fetchone()[0], 0)
+        original = finance_db.DB.read_bytes()
+        finance_db.upgrade()
+        self.assertEqual(finance_db.DB.read_bytes(), original)

@@ -94,6 +94,8 @@ React is the only dashboard. FastAPI reads all nine tabs and both CSV downloads 
 
 To edit rules, export a new working file using `python -B finance_db.py export merchants data/config/merchants-edit.json`. Keep its revision sidecar, edit the JSON, then run `python -B finance_db.py import merchants data/config/merchants-edit.json`. Substitute `recurring` for subscription changes. Use a new filename each time. Run `python -B analyze.py` to apply merchant rules to existing transactions. Recurring changes appear when you reload the dashboard.
 
+Refresh pre-upgrade recurring exports, keep each existing row’s `id` when renaming or reordering it, and omit `id` on new rows.
+
 Run `python -B finance_db.py reports` to export `summary.json`, `ledger.csv` and `review.csv` from SQLite using the current selection. This leaves pending imports untouched.
 
 The analyzer merges overlapping files using the maximum multiplicity of matching transactions in each file. Keep distinct stable account IDs even where card endings match. Review ambiguous duplicates, transfers and cash withdrawals. Net spending includes purchases less merchant refunds and excludes confirmed transfers and card payments. Pending items are excluded by default.
@@ -116,7 +118,7 @@ Cycle periods use transaction dates and are approximate. Coverage without explic
 
 ## Maintenance and development
 
-To upgrade an existing installation, stop the server, run `python setup.py` and restart with `python start.py`. Setup rebuilds the app and runs `python -B finance_db.py upgrade`. The upgrade takes a database backup before adding report options in schema version 2. Existing databases start with all dates, calendar months and posted transactions.
+To upgrade an existing installation, stop the server, run `python setup.py` and restart with `python start.py`. Setup rebuilds the app and runs `python -B finance_db.py upgrade`. The upgrade backs up the database before applying schema changes. Version 3 adds stable planning identities and preserves existing report options. Version 1 databases start with all dates, calendar months and posted transactions.
 
 The legacy `migrate` command is for importing old JSON inputs from `data/config/` and original exports into a missing database. Never run the legacy migration to initialize a new empty household. Use `init` for that purpose. Use the restore script for encrypted archives.
 
