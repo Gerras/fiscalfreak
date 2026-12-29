@@ -6,7 +6,7 @@ The authoritative store is `data/finance.db`. The original JSON files in `data/c
 
 Paths below assume the default `DATA_DIR=./data`. Honor settings in the local `.env` and environment. Run Python commands with the project virtual environment. Never stage personal settings, raw or converted exports, report snapshots or database backups. Only fictional examples and synthetic fixtures belong in the repository. Run `python -B scripts/check_staged.py --all` and review the index before committing.
 
-For a new installation use `scripts/setup.ps1`. Keep the household profile at `config/household.local.json` or the path selected by `FINANCE_PROFILE`. The tracked example is fictional. Preserve existing account IDs and the order of bills. For a transfer between machines use the encrypted backup and restore scripts documented in README.md.
+For a new installation use `python setup.py` (or `python3 setup.py` on macOS and Linux). The setup, start, backup and restore commands select the project environment automatically. Keep the household profile at `config/household.local.json` or the path selected by `FINANCE_PROFILE`. The tracked example is fictional. Preserve existing account IDs and the order of bills. For a transfer between machines use the encrypted backup and restore scripts documented in README.md.
 
 ## Frontend quality
 

@@ -1,4 +1,4 @@
-"""Start the local dashboard, including from the existing Windows sign-in shortcut."""
+"""Start the local dashboard from the CLI or a sign-in shortcut."""
 import os
 from pathlib import Path
 import re
@@ -48,14 +48,27 @@ def main():
         else:
             executable = venv / "bin" / "python"
         if executable.is_file():
-            os.execv(executable, [str(executable), "-B", str(ROOT / "serve_dashboard.py")])
+            os.execv(executable, [str(executable), "-B", str(ROOT / "serve_dashboard.py"), *sys.argv[1:]])
 
     import uvicorn
     from backend.main import app
 
     # pythonw has no stdout/stderr. Uvicorn's console formatter expects a tty.
     options = {"log_config": None} if sys.stderr is None else {}
-    uvicorn.run(app, host=ADDRESS[0], port=ADDRESS[1], access_log=False, **options)
+    options.update(host=ADDRESS[0], port=ADDRESS[1], access_log=False)
+    if "--background" not in sys.argv[1:]:
+        uvicorn.run(app, **options)
+        return
+
+    class BackgroundServer(uvicorn.Server):
+        """Signal the launcher only after a successful bind."""
+
+        async def startup(self, sockets=None):
+            await super().startup(sockets=sockets)
+            if self.started:
+                print(os.getpid(), flush=True)
+
+    BackgroundServer(uvicorn.Config(app, **options)).run()
 
 
 if __name__ == "__main__":

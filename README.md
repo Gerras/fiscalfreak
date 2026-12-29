@@ -4,7 +4,7 @@
 <h1 align="center">FiscalFreak</h1>
 <p align="center"><strong>Get weirdly into your finances.</strong></p>
 
-FiscalFreak is a local household budget dashboard for Windows. Import your bank and credit card exports, see what you spent, and work out how much cash is left after bills. Your records stay in a SQLite database on your computer. You never need to connect a bank account.
+FiscalFreak is a local household budget dashboard for Windows, macOS and Linux. Import your bank and credit card exports, see what you spent, and work out how much cash is left after bills. Your records stay in a SQLite database on your computer. You never need to connect a bank account.
 
 - **Explore spending** by month, day, category, merchant and account. Check which purchases and refunds make up each monthly total.
 - **Keep tabs on subscriptions** by comparing actual charges with monthly, quarterly and annual budgets.
@@ -27,32 +27,38 @@ Select a column heading to sort the full result. **Columns** lets you hide field
 
 Spending transactions and Needs review load one page at a time. Use **Print all rows** on a multi-page result to prepare every matching row before the print dialog opens. The browser's normal print command includes the current page of these tables. Review CSV and Full ledger CSV still include the entire report range. Smaller reports page locally. The Monthly bill and settings editors keep all bills in their original order.
 
-## First install on Windows
+## First install
 
-Install Git, Python 3.13 and Node.js with npm. Python 3.13 and Node.js 26 were used for testing. In PowerShell, clone the repository and enter the project folder.
+Install Git, Python 3.13 with virtual environment support, and Node.js 26 with npm. On Debian or Ubuntu, install the matching Python venv package if your Python installation omits it.
 
-```powershell
+```sh
 git clone https://github.com/Gerras/fiscalfreak.git
-Set-Location fiscalfreak
+cd fiscalfreak
 ```
 
-Choose **one** setup mode.
+Run one setup command from the project folder. Use `python3` on macOS and Linux if that is the name of your Python interpreter. These commands work without activating a virtual environment.
 
 | Goal | Command |
 | --- | --- |
-| New, empty household | `.\scripts\setup.ps1` |
-| Explore with fictional transactions in a separate checkout | `.\scripts\setup.ps1 -Demo` |
-| Move your household from another computer | `.\scripts\setup.ps1 -RestoreFrom 'E:\fiscalfreak.hfb'` |
+| Start with an empty household | `python setup.py` |
+| Explore fictional transactions in a separate checkout | `python setup.py --demo` |
+| Restore an encrypted backup in a fresh checkout | `python setup.py --restore-from "path/to/fiscalfreak.hfb"` |
 
-Setup creates the Python environment, installs pinned dependencies, builds the frontend and local API documentation, enables the Git hook and prepares the database. Add `-AtSignIn` to create a Windows startup shortcut on the new machine. To start immediately, run `.\scripts\start.ps1` and open [the dashboard](http://127.0.0.1:8765/). Press Ctrl+C in that terminal to stop. Use `.\scripts\start.ps1 -Background` for a hidden server. Normal use requires only Python and the built files.
+Setup creates `.venv`, installs the pinned dependencies, builds the frontend and local API documentation, enables the Git hook and prepares the database. It preserves an existing `.env`. Run `python start.py` and open [the dashboard](http://127.0.0.1:8765/), or use the address printed at startup. Press Ctrl+C to stop it.
+
+### Background and sign-in options
+
+- On any supported platform, `python start.py --background` launches a separate server and prints its process ID. To stop that process, use `Stop-Process -Id <PID>` on Windows or `kill <PID>` on macOS and Linux. Replace `<PID>` with the printed number after confirming it still belongs to FiscalFreak.
+- On Windows, add `--at-sign-in` to the setup command to create an optional `FiscalFreak.lnk` shortcut. Existing shortcuts still work. To disable it, remove the shortcut from your Startup folder (`shell:startup`).
+- On macOS and Linux, use the operating system’s login items or desktop startup settings if you want automatic startup. Run the project’s `.venv/bin/python` with the absolute path to `serve_dashboard.py`.
 
 ## Moving your own records
 
-1. Finish saves and imports on the old computer. From that checkout run `.\scripts\backup.ps1 -Destination 'E:\fiscalfreak.hfb'`. Choose a strong, unique passphrase. Store it separately. Losing the passphrase makes the archive unusable.
-2. Transfer the encrypted `.hfb` file separately from Git. Use the restore setup command above in a fresh checkout. For an already installed, untouched empty household with the server stopped, use `.\scripts\restore.ps1 -Backup 'E:\fiscalfreak.hfb'`.
+1. Finish saves and imports on the old computer. Run `python backup.py "path/to/fiscalfreak.hfb"` to create an encrypted backup. Omit the path to create a timestamped file under the private backups folder. Choose a strong, unique passphrase and store it separately. Losing the passphrase makes the archive unusable.
+2. Transfer the encrypted `.hfb` file separately from Git. Use the restore setup command above in a fresh checkout. For an already installed, untouched empty household with the server stopped, use `python restore.py "path/to/fiscalfreak.hfb"`, or run `python restore.py` and enter the filename when prompted. Relative archive paths are resolved from the directory where you run the command.
 3. Start the dashboard, check the balances and history, and verify the ledger. Keep the old computer's copy until the checks pass. Use one active copy at a time. Changes on different computers are independent.
 
-The portable backup contains a consistent SQLite copy, the active household profile, original exports, statements and legacy configuration under the data folder. Reports are rebuilt on restore. Machine settings, dependencies, old backup snapshots and the sign-in shortcut stay on their original machine. The archive uses [Fernet with Argon2id](https://cryptography.io/en/latest/fernet/#using-passwords-with-fernet) and supports up to 512 MiB of input. Restore refuses to overwrite a populated household or a different local profile. For an automatic filename in the private backups folder, omit `-Destination`.
+The portable backup contains a consistent SQLite copy, the active household profile, original exports, statements and legacy configuration under the data folder. Reports are rebuilt on restore. Machine settings, dependencies, old backup snapshots and the sign-in shortcut stay on their original machine. The archive uses [Fernet with Argon2id](https://cryptography.io/en/latest/fernet/#using-passwords-with-fernet) and supports up to 512 MiB of input. Restore refuses to overwrite a populated household or a different local profile.
 
 `python -B finance_db.py backup` and automatic snapshots in `data/backups/` are **unencrypted, database-only** recovery copies. Protect the entire data folder. Keep a separate encrypted backup before changing machines. A fresh installation never requires the old JSON files.
 
@@ -77,7 +83,7 @@ Before committing, review `git status --short` and `git diff --cached`. Run `pyt
 
 ## Monthly intake
 
-Use the virtual environment's Python for all commands. On Windows use `.\.venv\Scripts\python.exe` in place of `python` or activate it first.
+For intake and developer commands, activate the virtual environment or replace `python` with `.\.venv\Scripts\python.exe` on Windows or `./.venv/bin/python` on macOS and Linux.
 
 1. Keep originals. Place direct card or canonical exports in `data/imports/`, supported bank and card exports for conversion in `data/imports/new-accounts/`, and PDF statements in `data/imports/statements/`.
 2. For a linked Monthly sheet, refresh its read-only snapshot through the authorized intake workflow in [AGENTS.md](AGENTS.md). Google Sheets access is separate from the app. A restore retains the latest imported snapshot.
@@ -110,7 +116,7 @@ Cycle periods use transaction dates and are approximate. Coverage without explic
 
 ## Maintenance and development
 
-To upgrade an existing installation, stop the server, run `.\scripts\setup.ps1` and restart with `.\scripts\start.ps1`. Setup rebuilds the app and runs `python -B finance_db.py upgrade`. The upgrade takes a database backup before adding report options in schema version 2. Existing databases start with all dates, calendar months and posted transactions.
+To upgrade an existing installation, stop the server, run `python setup.py` and restart with `python start.py`. Setup rebuilds the app and runs `python -B finance_db.py upgrade`. The upgrade takes a database backup before adding report options in schema version 2. Existing databases start with all dates, calendar months and posted transactions.
 
 The legacy `migrate` command is for importing old JSON inputs from `data/config/` and original exports into a missing database. Never run the legacy migration to initialize a new empty household. Use `init` for that purpose. Use the restore script for encrypted archives.
 
@@ -128,25 +134,27 @@ Reports use TanStack Table v9 and TanStack Query. The generated client reads the
 
 Spending requests require a `period=YYYY-MM` key from the dashboard. Summary and transaction requests accept `day`, `category`, `merchant`, `account` and `search`. They respect the saved date range, cycle and pending policy. The two paged endpoints accept `page` (one-based), `page_size` (1–100), `sort_by` and `sort_direction` (`asc` or `desc`). Responses contain `items`, `page`, `page_size`, `total_count` and `total_pages`. Out-of-range pages fall back to the last available page, or page one with zero total pages for an empty result.
 
+On Windows, if PowerShell blocks npm scripts, use `npm.cmd` and `npx.cmd` in place of `npm` and `npx`.
+
 | Command inside `frontend/` | Purpose |
 | --- | --- |
-| `npm.cmd run api:generate` | Export OpenAPI and generate TypeScript models, Fetch functions and TanStack Query helpers |
-| `npm.cmd run dev` | Run Vite with an API proxy to the local backend, including real writes |
-| `npm.cmd run build` | Regenerate types, type-check and build the app and offline documentation assets |
-| `npm.cmd run lint` | Check Biome formatting, imports, lint rules and the 250-line limit |
-| `npm.cmd run lint:fix` | Apply safe fixes |
-| `npm.cmd run format` | Format frontend code with Biome |
-| `npm.cmd run typecheck` | Regenerate the API client and check TypeScript |
-| `npm.cmd run check` | Run lint, type checking and frontend tests locally |
-| `npm.cmd test` | Run the Vitest suite once |
-| `npm.cmd run test:watch` | Re-run tests while editing |
-| `npm.cmd run test:coverage` | Show V8 coverage and write `frontend/coverage/index.html` |
-| `npm.cmd run test:e2e` | Build the app and run the Chromium happy paths |
-| `npm.cmd run test:e2e:ui` | Build and open the interactive Playwright runner |
-| `npm.cmd run check:all` | Run Biome, type checking, the production build, Vitest and Playwright |
+| `npm run api:generate` | Export OpenAPI and generate TypeScript models, Fetch functions and TanStack Query helpers |
+| `npm run dev` | Run Vite with an API proxy to the local backend, including real writes |
+| `npm run build` | Regenerate types, type-check and build the app and offline documentation assets |
+| `npm run lint` | Check Biome formatting, imports, lint rules and the 250-line limit |
+| `npm run lint:fix` | Apply safe fixes |
+| `npm run format` | Format frontend code with Biome |
+| `npm run typecheck` | Regenerate the API client and check TypeScript |
+| `npm run check` | Run lint, type checking and frontend tests locally |
+| `npm test` | Run the Vitest suite once |
+| `npm run test:watch` | Re-run tests while editing |
+| `npm run test:coverage` | Show V8 coverage and write `frontend/coverage/index.html` |
+| `npm run test:e2e` | Build the app and run the Chromium happy paths |
+| `npm run test:e2e:ui` | Build and open the interactive Playwright runner |
+| `npm run check:all` | Run Biome, type checking, the production build, Vitest and Playwright |
 
 For frontend tests, start with a feature or the dashboard in `frontend/tests/`. Use React Testing Library and user-event to check what a user can see and do. The `renderPage` helper creates a fresh TanStack Query cache. MSW intercepts requests from the generated client in jsdom, using fictional responses from `tests/fixtures.ts`. Override individual responses with `server.use` for failures and edge cases. Unhandled requests fail the test. Use small unit tests for calculation and URL rules. Coverage is diagnostic and excludes generated code and startup wiring.
 
-For browser tests, install Playwright's Chromium once from `frontend/` with `npx.cmd playwright install chromium`. Repeat after Playwright upgrades. Each test launches an isolated browser context and its own local FastAPI server on a temporary port. It uses the example profile and a disposable SQLite database with fictional data. No running dashboard or bank exports are required. Failure traces and screenshots stay under the ignored `frontend/test-results/` directory.
+For browser tests, install Playwright's Chromium once from `frontend/` with `npx playwright install chromium`. Repeat after Playwright upgrades. Each test launches an isolated browser context and its own local FastAPI server on a temporary port. It uses the example profile and a disposable SQLite database with fictional data. No running dashboard or bank exports are required. Failure traces and screenshots stay under the ignored `frontend/test-results/` directory.
 
-After setup, run `.\.venv\Scripts\python.exe -B -m unittest discover -s tests` in the project root. Restart Python after backend changes. Refresh the page after frontend builds. Routine intake needs no frontend build.
+After setup, use the project environment to run `python -B -m unittest discover -s tests` in the project root. Restart Python after backend changes. Refresh the page after frontend builds. Routine intake needs no frontend build.
