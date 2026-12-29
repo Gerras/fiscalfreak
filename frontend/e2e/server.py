@@ -8,11 +8,12 @@ from threading import Thread
 import uvicorn
 
 
-def seed(db):
+def seed(connection):
     """Use the production importer for one complete month with a second page of purchases."""
     from analyze import classify, ingest, summary
     import finance_db
 
+    db = connection.connection.driver_connection
     source = finance_db.DATA_DIR / "purchases.csv"
     purchases = [
         f"2024-01-{day:02},demo,Market {day:02},{day},posted,expense"
@@ -37,8 +38,8 @@ def seed(db):
         classify(row, rules)
     summary(rows, coverage, finance_db.ReportOptions(), recurring)
     finance_db.save_transactions(db, rows)
-    finance_db.write_rules(db, "merchants", rules)
-    finance_db.write_rules(db, "recurring", recurring)
+    finance_db.write_rules(connection, "merchants", rules)
+    finance_db.write_rules(connection, "recurring", recurring)
 
     bills = [0, 120000, 0, 0, 0, 0, 0, 0, 0]
     finance_db.write_monthly(db, dict(
@@ -71,10 +72,10 @@ def create_app(folder, mode):
     from backend.main import app
 
     finance_db.initialize("init")
-    with finance_db.session(write=mode == "seeded") as db:
+    with finance_db.transaction(write=mode == "seeded") as connection:
         if mode == "seeded":
-            seed(db)
-        elif not finance_db.is_pristine(db):
+            seed(connection)
+        elif not finance_db.is_pristine(connection.connection.driver_connection):
             raise RuntimeError("Expected a pristine E2E database")
     return app
 

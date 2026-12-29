@@ -30,6 +30,8 @@ def household_data(db):
     return (finance_db.read_ledger(db, with_sources=True),
             finance_db.read_report_options(db),
             finance_db.read_rules(db, "merchants"),
+            finance_db.read_monthly(db),
+            finance_db.read_plans(db),
             finance_db.read_savings(db))
 
 
@@ -70,6 +72,9 @@ class AlembicCompatibilityTests(unittest.TestCase):
                 INSERT INTO savings VALUES (1, 3);
                 INSERT INTO savings_entries VALUES ('accounts', 0, 'Cash', 25000);
             """)
+            finance_db.write_plan(db, "2027-03", 3, {"remaining-0": 0, "amount-0": 15000})
+            finance_db.write_monthly(db, dict(asOf="2027-03-10", cash=40000, reserve=0,
+                                              remaining=[None] * 9, history={"2027-02": [None] * 10}))
         with closing(finance_db.connect(path, "ro")) as db:
             expected = household_data(db)
         profile = self.root / "source.json"
@@ -89,8 +94,12 @@ class AlembicCompatibilityTests(unittest.TestCase):
         with finance_db.session() as db:
             self.assertEqual(household_data(db), expected)
             self.assertFalse(finance_db.is_pristine(db))
+            self.assertEqual(db.execute("SELECT state FROM household").fetchone()[0], "established")
+            self.assertEqual(db.execute("SELECT id FROM plan_accounts").fetchone()[0], "card")
+            self.assertEqual(db.execute("SELECT count(*) FROM bills").fetchone()[0], 0)
+        original = self.db.read_bytes()
         finance_db.upgrade()
-        finance_db.upgrade()
+        self.assertEqual(self.db.read_bytes(), original)
         with finance_db.session() as db:
             self.assertEqual(household_data(db), expected)
         with closing(sqlite3.connect(self.db)) as db:

@@ -61,7 +61,7 @@ class DatabaseTests(unittest.TestCase):
 
     def test_foreign_key_failure_rolls_back_both_paths(self):
         with self.assertRaises(sqlite3.IntegrityError):
-            with finance_db._transaction(write=True) as connection:
+            with finance_db.transaction(write=True) as connection:
                 db = connection.connection.driver_connection
                 db.execute("INSERT INTO savings VALUES (1, 3)")
                 connection.execute(accounts.insert().values(id="card"))

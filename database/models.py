@@ -1,4 +1,4 @@
-"""The v2 schema. SQLite permits NULL in ordinary primary keys unless declared NOT NULL."""
+"""SQLite mappings. Legacy primary keys retain their original nullability."""
 from sqlalchemy import CheckConstraint, Column, ForeignKey, Index, Integer, Table, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -194,3 +194,119 @@ report_options = Table(
     CheckConstraint("cycle_day BETWEEN 1 AND 28"),
     CheckConstraint("include_pending IN (0,1)"),
 )
+
+
+class Household(Base):
+    __tablename__ = "household"
+    __table_args__ = (CheckConstraint("id=1"), CheckConstraint("state IN ('demo', 'established', 'draft')"))
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    state: Mapped[str] = mapped_column(Text)
+    first_month: Mapped[str | None] = mapped_column(Text)
+    reserve_cents: Mapped[int | None]
+
+
+class PlanAccount(Base):
+    __tablename__ = "plan_accounts"
+    __table_args__ = (CheckConstraint("spending IN (0,1)"),)
+
+    id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    name: Mapped[str | None] = mapped_column(Text)
+    provider: Mapped[str | None] = mapped_column(Text)
+    last_four: Mapped[str | None] = mapped_column(Text)
+    position: Mapped[int | None] = mapped_column(unique=True)
+    spending: Mapped[int | None]
+    archived: Mapped[int] = mapped_column(server_default="0")
+    closing_day: Mapped[int | None]
+    due_day: Mapped[int | None]
+
+
+class AccountBalance(Base):
+    __tablename__ = "account_balances"
+
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    as_of: Mapped[str] = mapped_column(Text, primary_key=True)
+    source: Mapped[str] = mapped_column(Text, primary_key=True)
+    amount_cents: Mapped[int]
+
+
+class Commitment(Base):
+    __tablename__ = "commitments"
+    __table_args__ = (CheckConstraint("estimated IN (0,1)"),)
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    amount_cents: Mapped[int | None]
+    frequency: Mapped[str | None] = mapped_column(Text)
+    due_day: Mapped[int | None]
+    effective_from: Mapped[str | None] = mapped_column(Text)
+    estimated: Mapped[int | None]
+
+
+class Bill(Base):
+    __tablename__ = "bills"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    position: Mapped[int] = mapped_column(unique=True)
+    legacy_index: Mapped[int | None] = mapped_column(unique=True)
+    name: Mapped[str | None] = mapped_column(Text)
+    commitment_id: Mapped[str | None] = mapped_column(ForeignKey("commitments.id"), unique=True)
+    funding_id: Mapped[str | None] = mapped_column(ForeignKey("accounts.id"))
+    midmonth: Mapped[int | None]
+    included: Mapped[int | None]
+    carry: Mapped[int | None]
+    exclude_from: Mapped[str | None] = mapped_column(Text)
+
+
+class StatementCard(Base):
+    __tablename__ = "statement_cards"
+
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    bill_id: Mapped[str] = mapped_column(ForeignKey("bills.id"))
+
+
+class Service(Base):
+    __tablename__ = "services"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    commitment_id: Mapped[str] = mapped_column(ForeignKey("commitments.id"), unique=True)
+    name: Mapped[str] = mapped_column(Text)
+    payment_id: Mapped[str | None] = mapped_column(ForeignKey("accounts.id"))
+    legacy_position: Mapped[int | None] = mapped_column(unique=True)
+    archived: Mapped[int] = mapped_column(server_default="0")
+
+
+class Income(Base):
+    __tablename__ = "income"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    destination_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"))
+    amount_cents: Mapped[int | None]
+    frequency: Mapped[str] = mapped_column(Text)
+    payday: Mapped[str | None] = mapped_column(Text)
+    day: Mapped[int | None]
+    second_day: Mapped[int | None]
+
+
+class Contribution(Base):
+    __tablename__ = "contributions"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    source_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"))
+    destination_id: Mapped[str | None] = mapped_column(ForeignKey("accounts.id"))
+    due: Mapped[str] = mapped_column(Text)
+    amount_cents: Mapped[int]
+    remaining_cents: Mapped[int]
+
+
+class BillMonth(Base):
+    __tablename__ = "bill_months"
+    __table_args__ = (CheckConstraint("awaiting_statement IN (0,1)"),)
+
+    month: Mapped[str] = mapped_column(Text, primary_key=True)
+    bill_id: Mapped[str] = mapped_column(ForeignKey("bills.id"), primary_key=True)
+    amount_cents: Mapped[int | None]
+    remaining_cents: Mapped[int | None]
+    due: Mapped[str | None] = mapped_column(Text)
+    awaiting_statement: Mapped[int | None]

@@ -14,9 +14,11 @@ from tempfile import TemporaryDirectory
 from sqlalchemy import select
 from sqlalchemy.exc import DBAPIError
 
+import plan_records
 from database import migrations
 from database.connection import connect, engine_for
-from database.models import MonthlyPlan, Savings
+from database.models import Base, MonthlyPlan, Savings
+from migrations.versions import initial, report_options
 from settings import DATA_DIR, ROOT
 
 DB = DATA_DIR / "finance.db"
@@ -47,7 +49,7 @@ def _connection(path, mode):
 
 
 @contextmanager
-def _transaction(write=False, snapshot=False):
+def transaction(write=False, snapshot=False):
     """Hold a consistent read snapshot or serialize the entire read-modify-write."""
     with _connection(DB, "rw" if write else "ro") as connection:
         if not migrations.is_current(connection.connection.driver_connection):
@@ -60,7 +62,7 @@ def _transaction(write=False, snapshot=False):
 @contextmanager
 def session(write=False, snapshot=False):
     """Expose the same driver connection to existing sqlite3 queries."""
-    with _transaction(write, snapshot) as connection:
+    with transaction(write, snapshot) as connection:
         yield connection.connection.driver_connection
 
 
@@ -80,16 +82,23 @@ def read_rules(db, name):
     return result
 
 
-def write_rules(db, name, rules):
+def write_rules(connection, name, rules):
     from analyze import recurring_forecast, watched_merchants
 
+    db = connection.connection.driver_connection
     table = RULE_TABLES[name]
     if not isinstance(rules, list):
         raise ValueError("Expected a list of rules")
     allowed = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
     allowed -= {"position", "fields", "amount_cents", "amount_is_integer"}
     db.execute(f"DELETE FROM {table}")
+    ids = {}
     for position, item in enumerate(rules):
+        if name == "recurring" and isinstance(item, dict) and "id" in item:
+            item = item.copy()
+            ids[position] = item.pop("id")
+            if not isinstance(ids[position], str):
+                raise ValueError("Invalid recurring ID")
         if not isinstance(item, dict) or set(item) - (allowed | {"amount"}):
             raise ValueError(f"Invalid {name} entry {position}")
         if name == "merchants":
@@ -123,6 +132,7 @@ def write_rules(db, name, rules):
     if name == "recurring":
         recurring_forecast(rules, dt.date.today())
         watched_merchants(rules)
+        plan_records.sync_services(connection, ids)
     db.execute("""INSERT INTO rule_revisions VALUES (?, 1)
                   ON CONFLICT(name) DO UPDATE SET revision = revision + 1""", (name,))
 
@@ -190,7 +200,7 @@ def write_plan(db, month, revision, plan):
 
 
 def update_plan(month, revision, plan):
-    with _transaction(write=True) as connection:
+    with transaction(write=True) as connection:
         if month is None:
             query = select(Savings.revision)
         else:
@@ -201,7 +211,9 @@ def update_plan(month, revision, plan):
         return True
 
 
-def seed(db):
+def seed(connection):
+    db = connection.connection.driver_connection
+
     def config(name, default=None):
         path = DATA_DIR / "config" / f"{name}.json"
         if not path.exists() and default is not None:
@@ -209,7 +221,7 @@ def seed(db):
         return json.loads(path.read_text(encoding="utf-8"))
 
     for name in RULE_TABLES:
-        write_rules(db, name, config(name))
+        write_rules(connection, name, config(name))
     snapshot = config("monthly_history", {})
     if snapshot:
         write_monthly(db, snapshot)
@@ -338,19 +350,14 @@ def empty_savings():
 
 def is_pristine(db):
     """Only a fresh, untouched database can be replaced by demo or restored data."""
-    if not migrations.is_current(db):
-        return False
-    if read_savings(db) != empty_savings():
+    if not migrations.is_current(db) or read_savings(db) != empty_savings():
         return False
     if dict(db.execute("SELECT name, revision FROM rule_revisions")) != dict.fromkeys(RULE_TABLES, 1):
         return False
-    for name in ("report_options", "accounts", "exports", "source_rows", "coverage", "transactions",
-                 "transaction_sources", "merchant_rules", "recurring", "monthly_snapshot",
-                 "monthly_remaining", "monthly_history", "monthly_payments", "monthly_plans",
-                 "monthly_overrides", "balances", "statements"):
-        if db.execute(f"SELECT 1 FROM {name} LIMIT 1").fetchone():
-            return False
-    return True
+    return not any(
+        db.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone()
+        for table in Base.metadata.tables if table not in ("savings", "rule_revisions")
+    )
 
 
 def verify_database(db):
@@ -365,18 +372,24 @@ def upgrade():
     with _connection(DB, "rw") as connection:
         db = connection.connection.driver_connection
         verify_database(db)
-        migrations.upgrade(connection, backup=backup)
+        previous = migrations.upgrade(connection, backup=backup)
+        if previous in (initial.revision, report_options.revision):
+            demo = ([row[0] for row in db.execute("SELECT name FROM exports")] == [DEMO_EXPORT]
+                    and {row[0] for row in db.execute("SELECT id FROM accounts")} == {"demo-bank", "demo-card"})
+            plan_records.initialize(connection, established=not is_pristine(db), demo=demo)
+            plan_records.sync_services(connection, {})
         verify_database(db)
     return migrations.HEAD
 
 
-def seed_demo(db):
+def seed_demo(connection):
     """Load only synthetic entries into a new or untouched database."""
     from analyze import ingest, classify, summary
 
     def sample(name):
         return json.loads((ROOT / "seeds" / f"{name}.json").read_text(encoding="utf-8"))
 
+    db = connection.connection.driver_connection
     if not is_pristine(db):
         raise ValueError("Demo data requires an empty database")
     if any((DATA_DIR / "imports").rglob("*.csv")) or any((DATA_DIR / "imports").rglob("*.pdf")):
@@ -384,8 +397,8 @@ def seed_demo(db):
     rules = sample("categories")
     accounts = sample("demo-accounts")
     demo = sample("demo-transactions")
-    write_rules(db, "merchants", rules)
-    write_rules(db, "recurring", demo["recurring"])
+    write_rules(connection, "merchants", rules)
+    write_rules(connection, "recurring", demo["recurring"])
     write_plan(db, None, 1, accounts["savings"])
     today = dt.date.today()
     key = today.strftime("%Y-%m")
@@ -408,6 +421,7 @@ def seed_demo(db):
     options = ReportOptions(as_of=today)
     summary(rows, coverage, options, demo["recurring"])
     save_transactions(db, rows)
+    plan_records.initialize(connection, established=False, demo=True)
 
 
 def initialize(action):
@@ -416,9 +430,9 @@ def initialize(action):
     if DB.exists():
         if action != "seed-demo":
             raise ValueError("finance.db already exists. Refusing to replace it.")
-        with session(write=True) as db:
-            seed_demo(db)
-            verify_database(db)
+        with transaction(write=True) as connection:
+            seed_demo(connection)
+            verify_database(connection.connection.driver_connection)
         return
     if DB != ROOT / "finance.db" and (ROOT / "finance.db").exists() and DATA_DIR == ROOT / "data":
         raise ValueError("Found a legacy database. Move it into data/ before starting the app.")
@@ -430,14 +444,17 @@ def initialize(action):
             migrations.upgrade(connection)
             db = connection.connection.driver_connection
             if action == "migrate":
-                seed(db)
+                seed(connection)
                 analyze(db, migrate=True)
+                plan_records.initialize(connection, established=True, demo=False)
             else:
                 for name in RULE_TABLES:
-                    write_rules(db, name, [])
+                    write_rules(connection, name, [])
                 write_plan(db, None, **empty_savings())
                 if action == "seed-demo":
-                    seed_demo(db)
+                    seed_demo(connection)
+                else:
+                    plan_records.initialize(connection, established=False, demo=False)
             verify_database(db)
         # Publish only after commit, without replacing another process's database.
         DB.hardlink_to(path)
@@ -449,18 +466,26 @@ def migrate():
 
 def edit_rules(action, name, path):
     sidecar = path.with_name(path.name + ".rev")
-    with session(write=action == "import", snapshot=action == "import") as db:
+    with transaction(write=action == "import", snapshot=action == "import") as connection:
+        db = connection.connection.driver_connection
         revision = db.execute("SELECT revision FROM rule_revisions WHERE name=?", (name,)).fetchone()[0]
         token = f"{name}:{revision}"
+        if name == "recurring":
+            token += ":ids"
         if action == "export":
+            rules = read_rules(db, name)
+            if name == "recurring":
+                ids = plan_records.service_ids(connection)
+                for position, item in enumerate(rules):
+                    item["id"] = ids[position]
             with path.open("x", encoding="utf-8") as file:
-                json.dump(read_rules(db, name), file, indent=2, ensure_ascii=False)
+                json.dump(rules, file, indent=2, ensure_ascii=False)
             with sidecar.open("x", encoding="utf-8") as file:
                 file.write(token)
         else:
             if sidecar.read_text(encoding="utf-8") != token:
                 raise ValueError("Stale rules. Export the current revision before editing.")
-            write_rules(db, name, json.loads(path.read_text(encoding="utf-8")))
+            write_rules(connection, name, json.loads(path.read_text(encoding="utf-8")))
 
 
 def main():
