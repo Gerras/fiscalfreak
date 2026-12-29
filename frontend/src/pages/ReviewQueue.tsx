@@ -26,6 +26,7 @@ const columns = [
   { id: "review_reason", header: "Reason", value: (row) => row.review_reason },
 ] satisfies (TableColumn<ReviewItem> & { id: keyof ReviewItem })[];
 
+/** Fetch review pages only when the review tab is active. */
 export function ReviewQueue({ active }: { active: boolean }) {
   const { state, query } = useServerTable("review", columns);
   const result = useQuery({

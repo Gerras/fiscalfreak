@@ -34,6 +34,7 @@ export function DashboardTabs({
       return;
     }
     const items = Array.from(row.children);
+    /** Measure the full labels independently of the current overflow menu. */
     const fit = () => {
       setLayout({
         widths: items.slice(0, tabs.length).map((item) => item.getBoundingClientRect().width),

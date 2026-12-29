@@ -30,6 +30,7 @@ export function PrintRows<T>({
   }, [rows]);
   useEffect(() => () => request.current?.controller.abort(), []);
 
+  /** Abort a stale request and reject a mixed result set if the row count changes. */
   async function print() {
     const controller = new AbortController();
     request.current = { rows, controller };

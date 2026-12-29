@@ -35,6 +35,7 @@ export function History({
         status: isConfirmed(source, month) ? status : undefined,
       };
     });
+  /** A sheet month with its locally confirmed payment status. */
   type HistoryRow = (typeof rows)[number];
   const columns: TableColumn<HistoryRow>[] = [
     {

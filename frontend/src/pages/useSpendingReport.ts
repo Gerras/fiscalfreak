@@ -17,6 +17,7 @@ export type SpendingReportProps = {
   summary: Summary;
   days: SpendingState["days"];
 } & ReturnType<typeof useUrlFilters>;
+
 /** Keep account, merchant and search filters local while querying matching rows and choices. */
 export function useSpendingReport({ period, summary, params, change, days }: SpendingReportProps) {
   const [privateFilters, setPrivateFilters] = useState({ merchant: "", account: "", search: "" });
@@ -83,6 +84,7 @@ export function useSpendingReport({ period, summary, params, change, days }: Spe
     }
   }, [queuedDay, updatingChoices, choices, filters, change]);
 
+  /** Restart pagination and queue day selections until the latest matches arrive. */
   function filter(key: keyof TransactionFilter, value: string) {
     state.setPage(1);
     if (key === "day" && value) {
@@ -96,6 +98,7 @@ export function useSpendingReport({ period, summary, params, change, days }: Spe
     }
   }
 
+  /** Clear both URL and private filters for the current period. */
   function clear() {
     state.setPage(1);
     setQueuedDay("");

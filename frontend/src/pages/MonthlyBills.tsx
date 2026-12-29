@@ -27,6 +27,7 @@ export function MonthlyBills({
   amount: (key: string, label: string) => ReactNode;
   change: (key: string, value: number | boolean | null) => void;
 }) {
+  /** Format overrides as payment amounts or settings. */
   function describe(value: number | boolean | null) {
     if (typeof value === "boolean") {
       return value ? "Yes" : "No";
@@ -35,6 +36,7 @@ export function MonthlyBills({
   }
 
   const bills = source.names.map((name, i) => ({ name, i }));
+  /** Preserve each bill’s original position for the indexed plan fields. */
   type Bill = (typeof bills)[number];
   const billColumns: TableColumn<Bill>[] = [
     {
