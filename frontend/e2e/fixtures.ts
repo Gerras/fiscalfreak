@@ -13,46 +13,61 @@ const startupMs = 15_000;
 const shutdownMs = 5_000;
 const cleanupRetries = 3;
 
+/** Choose the existing dashboard data or the untouched result of database initialization. */
+type Mode = "seeded" | "empty";
+
+/** Keep the server alive for the callback and wait for its handles to close before cleanup. */
+export async function withServer(
+  mode: Mode,
+  use: (origin: string, folder: string) => Promise<void>,
+) {
+  const folder = await mkdtemp(join(tmpdir(), "fiscalfreak-e2e-"));
+  try {
+    const child = spawn(python, ["-I", "-B", "e2e/server.py", folder, mode], {
+      stdio: ["pipe", "pipe", "inherit"],
+      windowsHide: true,
+    });
+    const lines = createInterface({ input: child.stdout });
+    const closed = new Promise<number | null>((resolve) => child.once("close", resolve));
+    let code: number | null;
+    try {
+      const [port] = await Promise.race([
+        once(lines, "line", { signal: AbortSignal.timeout(startupMs) }),
+        once(child, "error").then(([error]) => {
+          throw error;
+        }),
+        closed.then(() => {
+          throw new Error("E2E server exited before startup");
+        }),
+      ]);
+      if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
+        throw new Error("Invalid E2E server port");
+      }
+      await use(`http://127.0.0.1:${port}`, folder);
+    } finally {
+      lines.close();
+      child.stdin.destroy();
+      const stop = setTimeout(() => child.kill(), shutdownMs);
+      code = await closed;
+      clearTimeout(stop);
+    }
+    if (code !== 0) {
+      throw new Error(`E2E server ended with status ${code}`);
+    }
+  } finally {
+    await rm(folder, { recursive: true, maxRetries: cleanupRetries });
+  }
+}
+
 /** Run a fresh private application server per test and never reuse a running dashboard. */
-export const test = base.extend<{ serverOrigin: string }>({
+export const test = base.extend<{ mode: Mode; serverOrigin: string }>({
+  mode: ["seeded", { option: true }],
   serverOrigin: [
-    async ({ browserName }, use) => {
+    async ({ browserName, mode }, use) => {
       if (browserName !== "chromium") {
         throw new Error("E2E tests require isolated Chromium");
       }
-      const folder = await mkdtemp(join(tmpdir(), "fiscalfreak-e2e-"));
-      const child = spawn(python, ["-I", "-B", "e2e/server.py", folder], {
-        stdio: ["pipe", "pipe", "inherit"],
-        windowsHide: true,
-      });
-      const lines = createInterface({ input: child.stdout });
-      const closed = new Promise<number | null>((resolve) => child.once("close", resolve));
-      let code: number | null;
-      try {
-        const [port] = await Promise.race([
-          once(lines, "line", { signal: AbortSignal.timeout(startupMs) }),
-          once(child, "error").then(([error]) => {
-            throw error;
-          }),
-          closed.then(() => {
-            throw new Error("E2E server exited before startup");
-          }),
-        ]);
-        if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
-          throw new Error("Invalid E2E server port");
-        }
-        await use(`http://127.0.0.1:${port}`);
-      } finally {
-        lines.close();
-        child.stdin.destroy();
-        const stop = setTimeout(() => child.kill(), shutdownMs);
-        code = await closed;
-        clearTimeout(stop);
-        await rm(folder, { recursive: true, maxRetries: cleanupRetries });
-      }
-      if (code !== 0) {
-        throw new Error(`E2E server ended with status ${code}`);
-      }
+      await withServer(mode, use);
     },
     { scope: "test" },
   ],

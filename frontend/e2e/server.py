@@ -50,8 +50,10 @@ def seed(db):
     })
 
 
-def create_app(folder):
+def create_app(folder, mode):
     """Bypass .env and local profiles before importing any financial modules."""
+    if mode not in ("seeded", "empty"):
+        raise ValueError("Expected seeded or empty E2E mode")
     root = Path(__file__).resolve().parents[2]
     if not folder.name.startswith("fiscalfreak-e2e-") or not folder.is_dir() or any(folder.iterdir()):
         raise ValueError("Expected an empty, dedicated E2E data directory")
@@ -63,13 +65,17 @@ def create_app(folder):
 
     settings.DATA_DIR = folder
     import finance_db
-    from backend.main import app
 
     if finance_db.DB != folder / "finance.db" or settings.HOUSEHOLD_PATH != settings.EXAMPLE_PATH:
         raise RuntimeError("Unexpected E2E data or profile path")
+    from backend.main import app
+
     finance_db.initialize("init")
-    with finance_db.session(write=True) as db:
-        seed(db)
+    with finance_db.session(write=mode == "seeded") as db:
+        if mode == "seeded":
+            seed(db)
+        elif not finance_db.is_pristine(db):
+            raise RuntimeError("Expected a pristine E2E database")
     return app
 
 
@@ -83,7 +89,7 @@ class TestServer(uvicorn.Server):
 
 
 def main():
-    app = create_app(Path(sys.argv[1]).resolve(strict=True))
+    app = create_app(Path(sys.argv[1]).resolve(strict=True), sys.argv[2])
     server = TestServer(uvicorn.Config(
         app, host="127.0.0.1", port=0, proxy_headers=False, log_level="warning",
     ))
