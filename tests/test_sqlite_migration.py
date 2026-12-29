@@ -20,6 +20,7 @@ class MigrationTests(unittest.TestCase):
         project = Path(__file__).resolve().parents[1]
         for source in project.glob("*.py"):
             shutil.copy2(source, self.root)
+        shutil.copytree(project / "database", self.root / "database")
         (self.root / "config").mkdir()
         shutil.copy2(project / "config/household.example.json", self.root / "config")
         config = self.root / "data/config"
