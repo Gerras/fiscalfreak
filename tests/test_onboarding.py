@@ -58,6 +58,8 @@ class OnboardingAPI(unittest.IsolatedAsyncioTestCase):
         response = await self.client.put(SAVE, json=data)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["cache-control"], "no-store")
+        for section in ("income", "bills", "services"):
+            data["draft"][section] = dict(answer="", rows=[])
         self.assertEqual(response.json(), dict(data, state="draft", revision=1))
         self.assertEqual((await self.client.get("/api/dashboard")).status_code, 200)
         with finance_db.session() as db:
@@ -76,6 +78,35 @@ class OnboardingAPI(unittest.IsolatedAsyncioTestCase):
                          dict(data, state="draft", revision=2))
         self.assertEqual((await self.client.put(SAVE, json=data)).status_code, 409)
         self.assertEqual((await self.client.get("/api/savings")).json()["revision"], 1)
+
+    async def test_resume_plan_sections_with_partial_text_and_stable_links(self):
+        data = submission()
+        data["draft"].update(
+            income=dict(answer="listed", rows=[dict(
+                id="salary", name="Pay", accountId="bank-1", frequency="twice-monthly",
+                amount="2500.", day="15", secondDay="31", payday="",
+            )]),
+            bills=dict(answer="listed", rows=[dict(
+                id="internet", name="Internet", fundingId="bank-1", cardIds=[],
+                awaitingStatement=False, amount="80.00", remaining="0", due="2027-03-",
+                frequency="monthly", estimated=False,
+            )]),
+            services=dict(answer="listed", rows=[dict(
+                id="service", name="Internet", billId="internet", paymentId="",
+                amount="", remaining="", due="", frequency="", estimated=False,
+            )]),
+        )
+        for revision, page in enumerate(("income", "bills", "services", "savings")):
+            data.update(page=page, revision=revision)
+            response = await self.client.put(SAVE, json=data)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual((await self.client.get(STATE)).json(),
+                             dict(data, state="draft", revision=revision + 1))
+
+        data["draft"]["bills"]["rows"] *= 2
+        data["revision"] += 1
+        self.assertEqual((await self.client.put(SAVE, json=data)).status_code, 400)
+        self.assertEqual((await self.client.get(STATE)).json(), response.json())
 
     async def test_two_tabs_cannot_save_same_revision(self):
         first = submission()

@@ -11,7 +11,7 @@ const steps = [
   "Review",
   "Finish",
 ];
-const positions = { household: 1, accounts: 2, income: 3 };
+const positions = { household: 1, accounts: 2, income: 3, bills: 4, services: 5, savings: 6 };
 
 /** Match the decorative pose and progress indicator to the active page. */
 export function Progress({ page }: { page: OnboardingState["page"] }) {

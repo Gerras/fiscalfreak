@@ -241,10 +241,69 @@ class AccountDraft(Model):
     dueDay: str = Field(max_length=8)
 
 
+class PlanRowDraft(Model):
+    id: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
+    name: str = Field(max_length=120)
+    amount: str = Field(max_length=64)
+
+
+class IncomeDraft(PlanRowDraft):
+    accountId: str = Field(max_length=64)
+    frequency: Literal["", "weekly", "biweekly", "twice-monthly", "monthly", "irregular"]
+    payday: str = Field(max_length=16)
+    day: str = Field(max_length=8)
+    secondDay: str = Field(max_length=8)
+
+
+class CostDraft(PlanRowDraft):
+    frequency: Literal["", "monthly", "quarterly", "annual"]
+    estimated: bool
+    due: str = Field(max_length=16)
+    remaining: str = Field(max_length=64)
+
+
+class BillDraft(CostDraft):
+    fundingId: str = Field(max_length=64)
+    cardIds: list[str] = Field(max_length=100)
+    awaitingStatement: bool
+
+
+class ServiceDraft(CostDraft):
+    billId: str = Field(max_length=64)
+    paymentId: str = Field(max_length=64)
+
+
+class PlanSectionDraft(Model):
+    answer: Literal["", "none", "listed"] = ""
+
+    @field_validator("rows", check_fields=False)
+    @classmethod
+    def unique_ids(cls, rows):
+        if len({row.id for row in rows}) != len(rows):
+            raise ValueError("Duplicate row ID")
+        return rows
+
+
+class IncomeSectionDraft(PlanSectionDraft):
+    rows: list[IncomeDraft] = Field(default_factory=list, max_length=100)
+
+
+class BillsSectionDraft(PlanSectionDraft):
+    rows: list[BillDraft] = Field(default_factory=list, max_length=100)
+
+
+class ServicesSectionDraft(PlanSectionDraft):
+    rows: list[ServiceDraft] = Field(default_factory=list, max_length=100)
+
+
 class OnboardingDraft(Model):
     """Keep unfinished input as text until the plan is ready for validation."""
     household: HouseholdDraft
     accounts: list[AccountDraft] = Field(max_length=100)
+
+    income: IncomeSectionDraft = Field(default_factory=IncomeSectionDraft)
+    bills: BillsSectionDraft = Field(default_factory=BillsSectionDraft)
+    services: ServicesSectionDraft = Field(default_factory=ServicesSectionDraft)
 
     @field_validator("accounts")
     @classmethod
@@ -255,11 +314,11 @@ class OnboardingDraft(Model):
 
 
 class DraftUpdate(Revision):
-    page: Literal["household", "accounts", "income"]
+    page: Literal["household", "accounts", "income", "bills", "services", "savings"]
     draft: OnboardingDraft
 
 
 class OnboardingState(Revision):
     state: Literal["pristine", "draft", "demo", "established"]
-    page: Literal["household", "accounts", "income"]
+    page: Literal["household", "accounts", "income", "bills", "services", "savings"]
     draft: OnboardingDraft | None

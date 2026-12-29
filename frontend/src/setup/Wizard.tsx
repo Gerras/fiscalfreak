@@ -1,58 +1,35 @@
 import { useStore } from "@tanstack/react-form";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { type DraftUpdate, type OnboardingState, saveOnboardingDraft } from "../api/generated";
 import { getOnboardingQueryKey } from "../api/generated/@tanstack/react-query.gen";
 import { Brand } from "../components/Brand";
 import { Alert, Button } from "../components/ui";
 import { useAppForm } from "../forms/form";
 import { AccountsFields } from "./AccountsFields";
+import { BillsPage } from "./BillsPage";
 import { HouseholdFields, newHousehold } from "./HouseholdFields";
+import { IncomePage } from "./IncomePage";
 import { Progress } from "./Progress";
+import { normalizeDraft, validateBills, validateIncome, validateServices } from "./planDraft";
+import { Section, SectionError } from "./Section";
+import { ServicesPage } from "./ServicesPage";
 import { useNavigationGuard } from "./useNavigationGuard";
 
 const titles = {
   household: "Make this plan yours",
   accounts: "Where do you keep your money?",
   income: "Income",
+  bills: "Bills and obligations",
+  services: "Recurring expenses",
+  savings: "Savings and reserve",
 };
 
-/** Share keyboard submission and navigation across input pages. */
-function Section({
-  children,
-  section,
-  submit,
-  back,
-  pending,
-}: {
-  children: ReactNode;
-  section: RefObject<HTMLFormElement | null>;
-  submit: () => Promise<void>;
-  back: () => void;
-  pending: boolean;
-}) {
-  return (
-    <form
-      ref={section}
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!pending) {
-          void submit();
-        }
-      }}
-    >
-      {children}
-      <div className="mt-5 flex justify-between gap-2 border-t border-line pt-4">
-        <Button disabled={pending} onClick={back}>
-          Back
-        </Button>
-        <Button primary type="submit" disabled={pending}>
-          Continue
-        </Button>
-      </div>
-    </form>
-  );
-}
+const routes = {
+  income: { back: "accounts", next: "bills", validate: validateIncome },
+  bills: { back: "income", next: "services", validate: validateBills },
+  services: { back: "bills", next: "savings", validate: validateServices },
+} as const;
 
 /** Distinguish a revision conflict by HTTP status without depending on server wording. */
 async function saveDraft(body: DraftUpdate) {
@@ -77,7 +54,7 @@ export default function Wizard({
 }) {
   const [saved, setSaved] = useState(() => ({
     ...initial,
-    draft: initial.draft ?? { household: newHousehold, accounts: [] },
+    draft: normalizeDraft(initial.draft ?? { household: newHousehold, accounts: [] }),
   }));
   const [page, setPage] = useState(initial.page);
   const form = useAppForm({ defaultValues: saved.draft });
@@ -193,26 +170,60 @@ export default function Wizard({
                   back={() => void persist("household")}
                 >
                   <AccountsFields form={form} fields={{ accounts: "accounts" }} />
-                  {group.state.meta.errors.length > 0 && (
-                    <p
-                      role="alert"
-                      data-section-error
-                      tabIndex={-1}
-                      className="mt-3 text-sm text-red-700"
-                    >
-                      {group.state.meta.errors.join(" ")}
-                    </p>
-                  )}
+                  <SectionError errors={group.state.meta.errors} />
                 </Section>
               )}
             </form.FormGroup>
           )}
-          {page === "income" && (
+          {(page === "income" || page === "bills" || page === "services") && (
+            <form.FormGroup
+              key={page}
+              name={page}
+              validators={{ onSubmit: () => routes[page].validate(form.state.values) }}
+              onGroupSubmit={() => persist(routes[page].next)}
+              onGroupSubmitInvalid={focusError}
+            >
+              {(group) => (
+                <Section
+                  section={section}
+                  submit={group.handleSubmit}
+                  pending={save.isPending}
+                  back={() => void persist(routes[page].back)}
+                >
+                  {page === "income" && (
+                    <IncomePage
+                      form={form}
+                      fields="income"
+                      accounts={form.state.values.accounts}
+                      firstMonth={form.state.values.household.firstMonth}
+                    />
+                  )}
+                  {page === "bills" && (
+                    <BillsPage
+                      form={form}
+                      fields="bills"
+                      accounts={form.state.values.accounts}
+                      firstMonth={form.state.values.household.firstMonth}
+                    />
+                  )}
+                  {page === "services" && (
+                    <ServicesPage
+                      form={form}
+                      fields="services"
+                      accounts={form.state.values.accounts}
+                      firstMonth={form.state.values.household.firstMonth}
+                      bills={form.state.values.bills.rows}
+                    />
+                  )}
+                  <SectionError errors={group.state.meta.errors} />
+                </Section>
+              )}
+            </form.FormGroup>
+          )}
+          {page === "savings" && (
             <>
-              <p className="text-muted">
-                Your household and accounts are saved. Income is the next step.
-              </p>
-              <Button disabled={save.isPending} onClick={() => void persist("accounts")}>
+              <p className="text-muted">Your draft is saved. Savings and reserve come next.</p>
+              <Button disabled={save.isPending} onClick={() => void persist("services")}>
                 Back
               </Button>
             </>
