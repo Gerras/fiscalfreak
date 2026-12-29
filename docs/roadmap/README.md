@@ -14,6 +14,15 @@ Follow Maple House from first setup on March 10, 2027 to the April plan. These a
 
 [View issue #12](https://github.com/Gerras/fiscalfreak/issues/12)
 
+<details>
+<summary>Meet the raccoon · Welcome and all eight setup pages</summary>
+
+The raccoon finds cash in a trash can on the welcome screen. By the time Maple House saves its first plan, that trash can has become a gold trophy.
+
+![The raccoon finds cash in a bin, builds a cardboard home, sorts coins, counts pay, gets tangled in a receipt, runs on a wheel, hugs a piggy bank, inspects a receipt and wins a golden garbage can.](./onboarding-raccoons.svg)
+
+</details>
+
 **1.1 · Start a new household**
 
 Choose Set up my household. The demo and backup options are separate paths. New households complete a financial plan before opening the dashboard.
