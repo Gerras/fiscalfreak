@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@source not "../tests";
+@source not "../e2e";
 
 @theme {
   --font-sans: "Segoe UI", system-ui, sans-serif;
@@ -11,27 +13,72 @@
 
 @layer base {
   /* Keep the navigation width stable across short and scrollable sections. */
-  html { scrollbar-gutter: stable; }
+  html {
+    scrollbar-gutter: stable;
+  }
   body {
     @apply bg-paper text-ink antialiased;
     font-variant-numeric: tabular-nums;
   }
-  button:not(:disabled), select, summary, input[type="checkbox"] { cursor: pointer; }
-  button:disabled { @apply opacity-50; }
-  button, a, input, summary, select { @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600; }
-  input[type="number"] { appearance: textfield; }
-  input::-webkit-inner-spin-button, input::-webkit-outer-spin-button { appearance: none; }
-  input[type="checkbox"] { @apply accent-brand size-4; }
-  summary::-webkit-details-marker { display: none; }
-  a:not([role="tab"]) { @apply text-brand font-semibold hover:underline; }
+  button:not(:disabled),
+  select,
+  summary,
+  input[type="checkbox"] {
+    cursor: pointer;
+  }
+  button:disabled {
+    @apply opacity-50;
+  }
+  button,
+  a,
+  input,
+  summary,
+  select {
+    @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600;
+  }
+  input[type="number"] {
+    appearance: textfield;
+  }
+  input::-webkit-inner-spin-button,
+  input::-webkit-outer-spin-button {
+    appearance: none;
+  }
+  input[type="checkbox"] {
+    @apply accent-brand size-4;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  a:not([role="tab"]) {
+    @apply text-brand font-semibold hover:underline;
+  }
 }
 
 @media print {
-  body { print-color-adjust: exact; }
-  nav, button:not(.print-visible) { display: none !important; }
-  [role="tabpanel"][hidden] { display: block !important; }
-  .overflow-auto, .overflow-x-auto { max-height: none; overflow: visible; }
-  table { font-size: 9pt; }
-  th, td { position: static !important; }
-  tr, article { break-inside: avoid; }
+  body {
+    print-color-adjust: exact;
+  }
+  nav,
+  button:not(.print-visible) {
+    @apply hidden!;
+  }
+  [role="tabpanel"][hidden] {
+    @apply block!;
+  }
+  .overflow-auto,
+  .overflow-x-auto {
+    max-height: none;
+    overflow: visible;
+  }
+  table {
+    font-size: 9pt;
+  }
+  th,
+  td {
+    @apply static!;
+  }
+  tr,
+  article {
+    break-inside: avoid;
+  }
 }

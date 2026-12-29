@@ -8,6 +8,16 @@ Paths below assume the default `DATA_DIR=./data`. Honor settings in the local `.
 
 For a new installation use `scripts/setup.ps1`. Keep the household profile at `config/household.local.json` or the path selected by `FINANCE_PROFILE`. The tracked example is fictional. Preserve existing account IDs and the order of bills. For a transfer between machines use the encrypted backup and restore scripts documented in README.md.
 
+## Frontend quality
+
+Work in `frontend/` with npm and the committed lockfile. Use Biome for formatting, import organization and linting. Run `npm run lint:fix` for safe fixes, `npm run format` to format and `npm run check` before opening a PR. Keep generated API code untouched. Regenerate it from the Python schema with `npm run api:generate`.
+
+Use two spaces and a 100-column target. Biome warns at 200 lines and enforces a 250-line limit. Extract cohesive components, hooks or helpers before reaching the limit. Name resource limits with units. Add a short JSDoc comment above new or changed named functions, interfaces and type aliases explaining their purpose and any important side effects.
+
+Prefer Vitest integration tests with React Testing Library, user-event, a fresh query cache and MSW at the HTTP boundary. Use generated API types for synthetic fixtures. Keep focused unit tests for calculations, date boundaries and URL state. Never load household data or contact a running dashboard in tests.
+
+Use Playwright for a small set of happy paths through the production build. Import the test fixture from `frontend/e2e/fixtures.ts` to keep browser traffic on the test server and give each test its own disposable SQLite database. Run `npm run check:all` from `frontend/` for the full local frontend suite.
+
 ## Monthly workflow
 Read the ignored file `AGENTS.local.md` when present for household-specific intake notes. During each intake refresh the Monthly planner from the user's Google Sheet using the Google Sheets connector. Resolve the local profile from `settings.py` and read its `googleSheets.documentId` and `monthlyTabId` without disclosing them. Skip the refresh if no sheet is configured. When configured, read metadata, then read the matching Monthly tab, rows 1–14 from A through the last month header, as UNFORMATTED_VALUE. Pass the JSON values array on stdin to `python -B monthly.py YYYY-MM-DD` using the local date represented by column B. Check that B represents this month before advancing the date. If the sheet is stale or unavailable, retain the last snapshot and report its age. Keep the sheet read-only and preserve local overrides in SQLite. Run `python -B convert_exports.py` for staged bank and card CSVs before analysis. Check statement balances and due dates from `data/imports/statements/` against Monthly. Identify missing or unrecognized PDFs and use sheet amounts as fallback. Keep card spending and payments separate from statement balances.
 
