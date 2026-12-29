@@ -1,3 +1,14 @@
+import type { AnyFieldApi } from "@tanstack/react-form";
+
+/** Recheck touched inputs when a row moves and its indexed fields remount. */
+export function rowValidators(validate: (input: { value: string }) => string | undefined) {
+  return {
+    onChange: validate,
+    onMount: ({ value, fieldApi }: { value: string; fieldApi: AnyFieldApi }) =>
+      fieldApi.state.meta.isTouched ? validate({ value }) : undefined,
+  };
+}
+
 /** Format persisted integer cents without rounding through floating-point dollars. */
 export function cadDraft(cents: number | null): string {
   if (cents === null) {
