@@ -16,7 +16,25 @@ Use two spaces and a 100-column target. Biome warns at 200 lines and enforces a 
 
 Prefer Vitest integration tests with React Testing Library, user-event, a fresh query cache and MSW at the HTTP boundary. Use generated API types for synthetic fixtures. Keep focused unit tests for calculations, date boundaries and URL state. Never load household data or contact a running dashboard in tests.
 
-Use Playwright for a small set of happy paths through the production build. Import the test fixture from `frontend/e2e/fixtures.ts` to keep browser traffic on the test server and give each test its own disposable SQLite database. Run `npm run check:all` from `frontend/` for the full local frontend suite.
+### Playwright journeys
+
+Use Playwright for a few important journeys through the production build. Import `test` and `expect` from `frontend/e2e/fixtures.ts`. The fixture restricts traffic to the test server and gives each test its own disposable SQLite database. Use `test.use({ mode: "empty" })` for onboarding.
+
+Follow the Page Object Model (POM) in `frontend/e2e/pages/wizard.ts` and `frontend/e2e/setup.spec.ts` when writing new journeys.
+
+- Create the page object with the test's `page`. Keep reusable locators in the page object, prefer roles and labels, and expose the locators the spec needs for assertions.
+- Group related actions into typed methods named for user tasks, such as adding a cash account. Use `test.step()` to name these tasks in reports and traces. Await dependent actions in order. A single click rarely needs its own method.
+- Keep fictional inputs and expected outcomes visible in the spec. A page object can check that navigation reached the right screen. Use Playwright's retrying assertions and avoid fixed sleeps.
+
+For example, once the wizard reaches Accounts, the spec can show exactly what should survive a reload.
+
+```ts
+await wizard.addCashAccount({ name: "Wallet", openingBalance: "3." });
+await wizard.saveAndResume({ reload: true });
+await expect(wizard.openingBalance).toHaveValue("3.");
+```
+
+From `frontend/`, run `npm run test:e2e -- e2e/setup.spec.ts --repeat-each=2` to exercise the wizard twice or `npm run check:all` for the full frontend suite.
 
 ## Monthly workflow
 Read the ignored file `AGENTS.local.md` when present for household-specific intake notes. During each intake refresh the Monthly planner from the user's Google Sheet using the Google Sheets connector. Resolve the local profile from `settings.py` and read its `googleSheets.documentId` and `monthlyTabId` without disclosing them. Skip the refresh if no sheet is configured. When configured, read metadata, then read the matching Monthly tab, rows 1–14 from A through the last month header, as UNFORMATTED_VALUE. Pass the JSON values array on stdin to `python -B monthly.py YYYY-MM-DD` using the local date represented by column B. Check that B represents this month before advancing the date. If the sheet is stale or unavailable, retain the last snapshot and report its age. Keep the sheet read-only and preserve local overrides in SQLite. Run `python -B convert_exports.py` for staged bank and card CSVs before analysis. Check statement balances and due dates from `data/imports/statements/` against Monthly. Identify missing or unrecognized PDFs and use sheet amounts as fallback. Keep card spending and payments separate from statement balances.
