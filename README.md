@@ -133,6 +133,11 @@ Spending requests require a `period=YYYY-MM` key from the dashboard. Summary and
 | `npm.cmd run api:generate` | Export OpenAPI and generate TypeScript models, Fetch functions and TanStack Query helpers |
 | `npm.cmd run dev` | Run Vite with an API proxy to the local backend, including real writes |
 | `npm.cmd run build` | Regenerate types, type-check and build the app and offline documentation assets |
+| `npm.cmd run lint` | Check Biome formatting, imports, lint rules and the 250-line limit |
+| `npm.cmd run lint:fix` | Apply safe fixes |
+| `npm.cmd run format` | Format frontend code with Biome |
+| `npm.cmd run typecheck` | Regenerate the API client and check TypeScript |
+| `npm.cmd run check` | Run lint, type checking and frontend tests locally |
 | `npm.cmd test` | Run synthetic planner tests |
 
 After setup, run `.\.venv\Scripts\python.exe -B -m unittest discover -s tests` in the project root. Restart Python after backend changes. Refresh the page after frontend builds. Routine intake needs no frontend build.

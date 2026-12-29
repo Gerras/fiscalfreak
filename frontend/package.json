@@ -6,8 +6,13 @@
     "api:generate": "node scripts/export-schema.mjs && openapi-ts",
     "predev": "npm run api:generate",
     "dev": "vite",
+    "lint": "biome ci . && biome lint --only=style/noExcessiveLinesPerFile --config-path=./biome.file-limit.json .",
+    "lint:fix": "biome check --write .",
+    "format": "biome format --write .",
+    "typecheck": "npm run api:generate && tsc --noEmit",
+    "check": "npm run lint && npm run typecheck && npm test",
     "test": "node --test tests/*.test.mjs",
-    "build": "npm run api:generate && tsc --noEmit && vite build",
+    "build": "npm run typecheck && vite build",
     "postbuild": "node scripts/docs-assets.mjs"
   },
   "dependencies": {
@@ -21,6 +26,7 @@
     "recharts": "3.11.3"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.9",
     "@hey-api/openapi-ts": "0.99.0",
     "@tailwindcss/vite": "4.3.5",
     "@types/node": "26.6.12",
