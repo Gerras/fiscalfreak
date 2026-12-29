@@ -35,7 +35,7 @@ export function DashboardTabs({
     }
     const items = Array.from(row.children);
     /** Measure the full labels independently of the current overflow menu. */
-    const fit = () => {
+    const measureTabs = () => {
       setLayout({
         widths: items.slice(0, tabs.length).map((item) => item.getBoundingClientRect().width),
         available: row.getBoundingClientRect().width,
@@ -43,9 +43,9 @@ export function DashboardTabs({
         gap: parseFloat(getComputedStyle(row).columnGap),
       });
     };
-    fit();
+    measureTabs();
     // Observe label changes, including the review count, as well as available width.
-    const observer = new ResizeObserver(fit);
+    const observer = new ResizeObserver(measureTabs);
     observer.observe(row);
     for (const item of items) {
       observer.observe(item);

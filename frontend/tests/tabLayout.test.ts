@@ -1,9 +1,10 @@
-import assert from "node:assert/strict";
-import test from "node:test";
+import { assert, test } from "vitest";
 import { visibleTabs } from "../src/components/tabLayout.ts";
 
 const widths = [85, 90, 110, 170, 100];
-const visibleAt = (width, current) => [...visibleTabs(widths, current, width, 44, 4)];
+const visibleAt = (width: number, current: number) => [
+  ...visibleTabs(widths, current, width, 44, 4),
+];
 
 test("show the full row only when there is 16px of breathing room", () => {
   assert.deepEqual(visibleAt(587, 3), [0, 1, 2, 3, 4]);
@@ -32,8 +33,8 @@ test("each section is reachable as the row shrinks and grows", () => {
     for (let width = 220; width <= 600; width++) {
       const row = visibleAt(width, current);
       const used = row.reduce((total, i) => total + widths[i], 0) + 4 * (row.length - 1);
-      assert(row.includes(current));
-      assert(used + (row.length === widths.length ? 0 : 48) <= width);
+      assert.isTrue(row.includes(current));
+      assert.isTrue(used + (row.length === widths.length ? 0 : 48) <= width);
     }
   }
 });
