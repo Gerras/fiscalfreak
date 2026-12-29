@@ -1,5 +1,4 @@
 """Check the SQLAlchemy mapping and transaction boundary against disposable SQLite files."""
-from contextlib import closing
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
@@ -10,7 +9,8 @@ from sqlalchemy import inspect, select
 from sqlalchemy.pool import NullPool
 
 import finance_db
-from database.connection import connect, engine_for
+from database import migrations
+from database.connection import engine_for
 from database.models import Base, Savings, accounts, transactions
 
 
@@ -19,18 +19,17 @@ class DatabaseTests(unittest.TestCase):
         folder = self.enterContext(TemporaryDirectory())
         self.path = Path(folder) / "test #1.db"
         self.enterContext(patch.object(finance_db, "DB", self.path))
-        with closing(connect(self.path, "rwc")) as db:
-            db.executescript(finance_db.SCHEMA)
-            db.execute(f"PRAGMA user_version={finance_db.VERSION}")
+        with engine_for(self.path, "rwc").begin() as connection:
+            migrations.upgrade(connection)
 
-    def test_metadata_matches_v2(self):
-        legacy = engine_for(self.path, "ro")
+    def test_metadata_matches_head(self):
+        migrated = engine_for(self.path, "ro")
         mapped = engine_for(self.path.with_name("mapped.db"), "rwc")
         Base.metadata.create_all(mapped)
-        with legacy.connect() as original, mapped.connect() as generated:
+        with migrated.connect() as original, mapped.connect() as generated:
             before, after = inspect(original), inspect(generated)
-            tables = before.get_table_names()
-            self.assertEqual(len(tables), 20)
+            tables = [name for name in before.get_table_names() if name != "alembic_version"]
+            self.assertEqual(set(tables), set(Base.metadata.tables))
             self.assertEqual(after.get_table_names(), tables)
             for table in tables:
                 with self.subTest(table=table):

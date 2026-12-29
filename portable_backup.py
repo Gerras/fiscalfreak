@@ -13,6 +13,7 @@ import sys
 from tempfile import TemporaryDirectory
 import zipfile
 
+from database import migrations
 import finance_db
 from settings import ROOT, DATA_DIR, HOUSEHOLD_PATH, EXAMPLE_PATH
 
@@ -40,13 +41,8 @@ def passphrase(confirm=False):
 
 def verify(path):
     with closing(finance_db.connect(path, "ro")) as db:
-        if db.execute("PRAGMA integrity_check").fetchall()[0][0] != "ok":
-            raise ValueError("Invalid database")
-        if db.execute("PRAGMA foreign_key_check").fetchone():
-            raise ValueError("Invalid database references")
-        version = db.execute("PRAGMA user_version").fetchone()[0]
-        if not 1 <= version <= finance_db.VERSION:
-            raise ValueError("Unsupported database version")
+        finance_db.verify_database(db)
+        migrations.verify_revision(db)
 
 
 def pack(destination=None, *, password=None):
