@@ -94,6 +94,8 @@ React is the only dashboard. FastAPI reads all nine tabs and both CSV downloads 
 
 To edit rules, export a new working file using `python -B finance_db.py export merchants data/config/merchants-edit.json`. Keep its revision sidecar, edit the JSON, then run `python -B finance_db.py import merchants data/config/merchants-edit.json`. Substitute `recurring` for subscription changes. Use a new filename each time. Run `python -B analyze.py` to apply merchant rules to existing transactions. Recurring changes appear when you reload the dashboard.
 
+Refresh pre-upgrade recurring exports, keep each existing row’s `id` when renaming or reordering it, and omit `id` on new rows.
+
 Run `python -B finance_db.py reports` to export `summary.json`, `ledger.csv` and `review.csv` from SQLite using the current selection. This leaves pending imports untouched.
 
 The analyzer merges overlapping files using the maximum multiplicity of matching transactions in each file. Keep distinct stable account IDs even where card endings match. Review ambiguous duplicates, transfers and cash withdrawals. Net spending includes purchases less merchant refunds and excludes confirmed transfers and card payments. Pending items are excluded by default.
@@ -117,6 +119,8 @@ Cycle periods use transaction dates and are approximate. Coverage without explic
 ## Maintenance and development
 
 To upgrade an existing installation, stop the server, run `python setup.py` and restart with `python start.py`. Setup rebuilds the app and runs `python -B finance_db.py upgrade`. Before changing the database, the upgrade saves a snapshot in `data/backups/`. It checks legacy versions 1 and 2 against their original schemas and records the matching Alembic revision. Version 1 gains report options with the defaults of all dates, calendar months and posted transactions. Later upgrades use the revision in `alembic_version`.
+
+The `003_planning_records` revision assigns stable IDs to recurring services and imports the active household profile once. It preserves bill order, statement links, Monthly history, overrides and report options. Use the intended profile when upgrading. A fresh installation with the example profile stays empty.
 
 The legacy `migrate` command is for importing old JSON inputs from `data/config/` and original exports into a missing database. Never run the legacy migration to initialize a new empty household. Use `init` for that purpose. Use the restore script for encrypted archives.
 

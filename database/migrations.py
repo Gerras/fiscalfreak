@@ -69,15 +69,16 @@ def verify_revision(db):
 
 
 def upgrade(connection, *, backup=None):
-    """Run in the caller's transaction. Only a new, disposable file skips the backup."""
+    """Return the starting revision, or None for a new database. Only new files skip backup."""
     db = connection.connection.driver_connection
+    current = None
     config = _config()
     config.attributes["connection"] = connection
     try:
         if backup is not None:
             current = _managed_revision(db)
             if current == HEAD:
-                return
+                return current
             legacy = current is None
             if legacy:
                 current = _legacy_revision(db)
@@ -90,6 +91,7 @@ def upgrade(connection, *, backup=None):
         raise ValueError(f"Database migration failed: {error}") from error
     if not is_current(db):
         raise ValueError("Database migration did not reach head")
+    return current
 
 
 def main():

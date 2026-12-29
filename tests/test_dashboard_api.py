@@ -65,14 +65,15 @@ class DashboardAPI(unittest.IsolatedAsyncioTestCase):
                           status="active", frequency="annual")]
         options = finance_db.ReportOptions(start=dt.date(2026, 1, 18), end=dt.date(2026, 1, 31),
                                            cycle_day=17, include_pending=True, as_of=dt.date(2026, 1, 25))
-        with finance_db.session(write=True) as db:
+        with finance_db.transaction(write=True) as connection:
+            db = connection.connection.driver_connection
             rows, coverage = ingest([source], db)
             for row in rows:
                 classify(row, [dict(pattern="digital", category="One-time digital purchases"),
                                dict(pattern="market", category="Groceries")])
             summary(rows, coverage, finance_db.ReportOptions(), recurring)
             finance_db.save_transactions(db, rows)
-            finance_db.write_rules(db, "recurring", recurring)
+            finance_db.write_rules(connection, "recurring", recurring)
             finance_db.save_report_options(db, options)
         source.unlink()
         original = finance_db.DB.read_bytes()
@@ -118,9 +119,9 @@ class DashboardAPI(unittest.IsolatedAsyncioTestCase):
         self.assertFalse((self.data / "reports").exists())
 
         # Committed changes must be visible without running the analyzer.
-        with finance_db.session(write=True) as db:
-            finance_db.save_report_options(db, finance_db.ReportOptions())
-            finance_db.write_rules(db, "recurring", [])
+        with finance_db.transaction(write=True) as connection:
+            finance_db.save_report_options(connection.connection.driver_connection, finance_db.ReportOptions())
+            finance_db.write_rules(connection, "recurring", [])
         refreshed = (await self.client.get("/api/dashboard")).json()
         self.assertIsNone(refreshed["cycle_day"])
         self.assertEqual(refreshed["forecast"]["annual"], 0)
