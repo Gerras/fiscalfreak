@@ -7,9 +7,27 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from database.models import (
     AccountBalance, Bill, Commitment, Household, PlanAccount, Service, StatementCard,
-    accounts, balances, recurring,
+    Savings, accounts, balances, recurring, savings_entries,
 )
 import settings
+
+
+def sync_opening_savings(connection, accounts, balances):
+    """Seed the dashboard in the finish transaction, preserving independently edited savings."""
+    opening = {row["account_id"]: row["amount_cents"] for row in balances}
+    entries = [
+        dict(group_name="accounts", name=row["name"], amount_cents=opening[row["id"]])
+        for row in accounts if row["kind"] == "savings" and row["id"] in opening
+    ]
+    if not entries:
+        return
+    initialized = connection.execute(
+        update(Savings).where(Savings.id == 1, Savings.revision == 0).values(revision=1)
+    )
+    if initialized.rowcount:
+        connection.execute(insert(savings_entries), [
+            dict(row, position=index) for index, row in enumerate(entries)
+        ])
 
 
 def service_ids(connection):

@@ -22,6 +22,8 @@ def submission():
                    lastFour="0012", spending=True, balance=" 25.", balanceDate="2027-",
                    closingDay="", dueDay="")
     return dict(revision=0, page="accounts", draft=dict(
+        income=dict(answer="", rows=[]), bills=dict(answer="", rows=[]), services=dict(answer="", rows=[]),
+        savings=dict(answer="", existing="", reserve="", rows=[]),
         household=dict(name=" Maple ", firstMonth="2027-03", cycleDay=""),
         accounts=[account, dict(account, id="bank-2", balance="0", spending=False)],
     ))
@@ -58,8 +60,6 @@ class OnboardingAPI(unittest.IsolatedAsyncioTestCase):
         response = await self.client.put(SAVE, json=data)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers["cache-control"], "no-store")
-        for section in ("income", "bills", "services"):
-            data["draft"][section] = dict(answer="", rows=[])
         self.assertEqual(response.json(), dict(data, state="draft", revision=1))
         self.assertEqual((await self.client.get("/api/dashboard")).status_code, 200)
         with finance_db.session() as db:
@@ -122,7 +122,7 @@ class OnboardingAPI(unittest.IsolatedAsyncioTestCase):
         draft = data["draft"]
         row = draft["accounts"][0]
         invalid = [
-            dict(data, revision=True), dict(data, revision=-1), dict(data, page="finish"),
+            dict(data, revision=True), dict(data, revision=-1), dict(data, page="invalid"),
             dict(data, passphrase="private"), dict(data, draft=dict(draft, file="private")),
             dict(data, draft=dict(draft, household=dict(name="private"))),
             dict(data, draft=dict(draft, accounts=[row, row])),
@@ -151,7 +151,7 @@ class OnboardingAPI(unittest.IsolatedAsyncioTestCase):
 
     async def test_missing_draft_fails_closed(self):
         with finance_db.session(write=True) as db:
-            db.execute("INSERT INTO household VALUES (1, 'draft', NULL, NULL)")
+            db.execute("INSERT INTO household (id,state) VALUES (1, 'draft')")
         self.assertEqual((await self.client.get(STATE)).status_code, 503)
         self.assertEqual((await self.client.put(SAVE, json=submission())).status_code, 503)
 
@@ -190,6 +190,6 @@ class OnboardingAPI(unittest.IsolatedAsyncioTestCase):
         await self.assert_state("established")
         self.assertEqual((await self.client.put(SAVE, json=submission())).status_code, 409)
         with finance_db.session() as db:
-            self.assertEqual(tuple(db.execute("SELECT * FROM household").fetchone()),
+            self.assertEqual(tuple(db.execute("SELECT id,state,first_month,reserve_cents FROM household").fetchone()),
                              (1, "established", "2027-03", 123))
             self.assertIsNone(db.execute("SELECT 1 FROM onboarding_draft").fetchone())

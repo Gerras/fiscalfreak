@@ -15,6 +15,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "npm run build && playwright test",
+    "test:e2e:onboarding": "npm run build && playwright test e2e/onboarding.spec.ts",
     "test:e2e:ui": "npm run build && playwright test --ui",
     "check:all": "npm run lint && npm run build && npm test && playwright test",
     "build": "npm run typecheck && vite build",

@@ -204,6 +204,7 @@ class Household(Base):
     state: Mapped[str] = mapped_column(Text)
     first_month: Mapped[str | None] = mapped_column(Text)
     reserve_cents: Mapped[int | None]
+    name: Mapped[str | None] = mapped_column(Text)
 
 
 class Draft(Base):
@@ -229,6 +230,8 @@ class PlanAccount(Base):
     archived: Mapped[int] = mapped_column(server_default="0")
     closing_day: Mapped[int | None]
     due_day: Mapped[int | None]
+    kind: Mapped[str | None] = mapped_column(Text)
+    institution: Mapped[str | None] = mapped_column(Text)
 
 
 class AccountBalance(Base):
@@ -250,6 +253,7 @@ class Commitment(Base):
     due_day: Mapped[int | None]
     effective_from: Mapped[str | None] = mapped_column(Text)
     estimated: Mapped[int | None]
+    first_due: Mapped[str | None] = mapped_column(Text)
 
 
 class Bill(Base):

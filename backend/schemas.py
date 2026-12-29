@@ -296,6 +296,19 @@ class ServicesSectionDraft(PlanSectionDraft):
     rows: list[ServiceDraft] = Field(default_factory=list, max_length=100)
 
 
+class ContributionDraft(PlanRowDraft):
+    sourceId: str = Field(max_length=64)
+    destinationId: str = Field(max_length=64)
+    due: str = Field(max_length=16)
+    remaining: str = Field(max_length=64)
+
+
+class SavingsSectionDraft(PlanSectionDraft):
+    existing: Literal["", "none", "listed"] = ""
+    reserve: str = Field("", max_length=64)
+    rows: list[ContributionDraft] = Field(default_factory=list, max_length=100)
+
+
 class OnboardingDraft(Model):
     """Keep unfinished input as text until the plan is ready for validation."""
     household: HouseholdDraft
@@ -304,6 +317,7 @@ class OnboardingDraft(Model):
     income: IncomeSectionDraft = Field(default_factory=IncomeSectionDraft)
     bills: BillsSectionDraft = Field(default_factory=BillsSectionDraft)
     services: ServicesSectionDraft = Field(default_factory=ServicesSectionDraft)
+    savings: SavingsSectionDraft = Field(default_factory=SavingsSectionDraft)
 
     @field_validator("accounts")
     @classmethod
@@ -314,11 +328,87 @@ class OnboardingDraft(Model):
 
 
 class DraftUpdate(Revision):
-    page: Literal["household", "accounts", "income", "bills", "services", "savings"]
+    page: Literal["household", "accounts", "income", "bills", "services", "savings", "review", "finish"]
     draft: OnboardingDraft
 
 
 class OnboardingState(Revision):
     state: Literal["pristine", "draft", "demo", "established"]
-    page: Literal["household", "accounts", "income", "bills", "services", "savings"]
+    page: Literal["household", "accounts", "income", "bills", "services", "savings", "review", "finish"]
     draft: OnboardingDraft | None
+
+
+class ReviewIssue(Model):
+    page: Literal["household", "accounts", "income", "bills", "services", "savings"]
+    message: str
+
+
+class ReviewDeposit(Model):
+    id: str
+    destination_id: str
+    pay_dates: list[str]
+    amount_cents: int
+    monthly_cents: int
+    estimated: bool
+
+
+class ReviewCost(Model):
+    commitment_id: str
+    bill_id: str | None
+    service_id: str | None
+    frequency: str
+    amount_cents: int
+    monthly_cents: int
+    estimated: bool
+
+
+class ReviewObligation(Model):
+    id: str
+    kind: Literal["bill", "statement", "contribution"]
+    account_id: str
+    due: str | None
+    amount_cents: int | None
+    remaining_cents: int | None
+
+
+class ReviewAccount(Model):
+    spending: bool
+    balance_cents: int | None
+    as_of: str | None
+    verified: bool
+    known_remaining_cents: int
+    available_cents: int | None
+    shortfall_cents: int | None
+
+
+class OnboardingReview(Revision):
+    month: str
+    income: list[ReviewDeposit]
+    costs: list[ReviewCost]
+    obligations: list[ReviewObligation]
+    accounts: dict[str, ReviewAccount]
+    income_cents: int
+    costs_cents: int
+    planned_savings_cents: int
+    forecast_cents: int
+    balance_cents: int | None
+    reserve_cents: int
+    known_bills_cents: int
+    known_remaining_bills_cents: int
+    remaining_savings_cents: int
+    available_cents: int | None
+    shortfall_cents: int | None
+    awaiting_statements: list[str]
+    requires_acknowledgement: bool
+
+
+class FinishRequest(Revision):
+    acknowledged: bool
+
+
+class FinishedPlan(Model):
+    name: str
+    accounts: int
+    bills: int
+    services: int
+    awaiting_statements: int

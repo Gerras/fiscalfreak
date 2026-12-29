@@ -1,9 +1,10 @@
 import type { AccountDraft } from "../api/generated";
 import { Button } from "../components/ui";
-import { requiredCad, requiredDate, rowValidators } from "../forms/drafts";
+import { cadToCents, requiredCad, requiredDate, rowValidators } from "../forms/drafts";
 import { withFieldGroup } from "../forms/form";
 
 const accountLimit = 100;
+const maxAmountCents = 10 ** 12;
 
 /** Start a new account with its own identity, even if another has the same ending. */
 function newAccount(): AccountDraft {
@@ -30,15 +31,53 @@ function cardDay({ value }: { value: string }) {
 
 /** Require a dated balance for spending cash or whenever either value is supplied. */
 function balanceError(value: string, account: AccountDraft) {
-  if (account.spending || value || account.balanceDate) {
+  if (account.kind === "savings" || account.spending || value || account.balanceDate) {
+    const balance = cadToCents(value);
+    if (balance != null && Math.abs(balance) > maxAmountCents) {
+      return "Enter a balance within $10,000,000,000.";
+    }
     return requiredCad({ value });
   }
 }
 
 /** Keep a date attached to each reported opening balance. */
 function dateError(value: string, account: AccountDraft) {
-  if (account.spending || value || account.balance) {
+  if (account.kind === "savings" || account.spending || value || account.balance) {
     return requiredDate({ value });
+  }
+}
+
+/** Recheck all account fields when the account page is no longer mounted. */
+export function validateAccounts(accounts: AccountDraft[]) {
+  if (!accounts.some((account) => account.spending && account.kind !== "card")) {
+    return "Include at least one account in available cash.";
+  }
+  for (const [index, account] of accounts.entries()) {
+    const label = `Account ${index + 1}.`;
+    if (!account.name.trim() || (account.lastFour && account.lastFour.length !== 4)) {
+      return `${label} Check the name and last four digits.`;
+    }
+    if (account.kind === "cash" && (account.institution || account.lastFour)) {
+      return `${label} Clear the institution and last four digits.`;
+    }
+    if (account.kind === "card") {
+      if (
+        account.spending ||
+        account.balance ||
+        account.balanceDate ||
+        cardDay({ value: account.dueDay }) ||
+        cardDay({ value: account.closingDay })
+      ) {
+        return `${label} Check the card details.`;
+      }
+    } else if (
+      account.dueDay ||
+      account.closingDay ||
+      balanceError(account.balance, account) ||
+      dateError(account.balanceDate, account)
+    ) {
+      return `${label} Check the balance and date.`;
+    }
   }
 }
 
@@ -133,7 +172,7 @@ const AccountFields = withFieldGroup({
                   name={`${row}.balance`}
                   validators={{
                     ...rowValidators(({ value }) => balanceError(value, group.getFieldValue(row))),
-                    onChangeListenTo: [`${row}.spending`, `${row}.balanceDate`],
+                    onChangeListenTo: [`${row}.kind`, `${row}.spending`, `${row}.balanceDate`],
                   }}
                 >
                   {(field) => <field.CadField label="Opening balance" maxLength={64} />}
@@ -142,7 +181,7 @@ const AccountFields = withFieldGroup({
                   name={`${row}.balanceDate`}
                   validators={{
                     ...rowValidators(({ value }) => dateError(value, group.getFieldValue(row))),
-                    onChangeListenTo: [`${row}.spending`, `${row}.balance`],
+                    onChangeListenTo: [`${row}.kind`, `${row}.spending`, `${row}.balance`],
                   }}
                 >
                   {(field) => <field.DateField label="Balance date" maxLength={16} />}
@@ -165,7 +204,8 @@ export const AccountsFields = withFieldGroup({
         <div className="space-y-4">
           <p className="text-sm text-muted">
             Institution and last four digits help match Scotiabank, BMO and Rogers CSV files. Add a
-            balance and date for each account you include in available cash.
+            balance and date for each savings account and each account you include in available
+            cash.
           </p>
           {accounts.state.value.map(({ id }, index) => (
             <fieldset key={id} className="min-w-0 space-y-3 rounded-xl border border-line p-4">

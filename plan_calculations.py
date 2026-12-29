@@ -72,13 +72,18 @@ def pay_dates(month, source):
     raise ValueError("Invalid income schedule")
 
 
+def prorate_cents(amount_cents, months):
+    """Round each item separately, including signed credits in older registers."""
+    rounded = (abs(amount_cents) + months // 2) // months
+    return -rounded if amount_cents < 0 else rounded
+
+
 def monthly_equivalent(amount_cents, frequency):
     """Round each cost to the nearest monthly cent, with half cents rounded up."""
     amount = _amount(amount_cents, "cost")
     if not isinstance(frequency, str) or frequency not in COST_MONTHS:
         raise ValueError("Invalid cost frequency")
-    months = COST_MONTHS[frequency]
-    return (amount + months // 2) // months
+    return prorate_cents(amount, COST_MONTHS[frequency])
 
 
 def _index(rows, label, key="id"):

@@ -11,12 +11,13 @@ from fastapi.staticfiles import StaticFiles
 import finance_db
 from analyze import cents, csv_text, read_report, read_spending
 from monthly import planner_snapshot
+from .finish import finish_plan, review_plan
 from .local_docs import install_docs
 from .onboarding import read_onboarding, save_draft
 from .table_queries import review_page, spending_summary, transaction_page
 from .schemas import (
     ApiError, Dashboard, DraftUpdate, MonthlyData, MonthlyPlan, MonthlyUpdate, OnboardingState,
-    Revision, SavingsData,
+    FinishedPlan, FinishRequest, OnboardingReview, ReviewIssue, Revision, SavingsData,
     ReviewPage, ReviewQuery, SpendingFilters, SpendingReport, SpendingSummary, SpendingTransaction,
     TransactionPage, TransactionQuery,
 )
@@ -91,6 +92,18 @@ def onboarding() -> OnboardingState:
 def save_onboarding(update: DraftUpdate) -> OnboardingState:
     with finance_db.transaction(write=True) as connection:
         return save_draft(connection, update)
+
+
+@app.get("/api/onboarding/review", operation_id="getOnboardingReview", responses=WRITE_ERRORS)
+def onboarding_review(revision: int = Query(ge=1)) -> OnboardingReview | ReviewIssue:
+    with finance_db.transaction() as connection:
+        return review_plan(connection, revision)
+
+
+@app.put("/api/onboarding/finish", operation_id="finishOnboarding", responses=WRITE_ERRORS)
+def finish_onboarding(update: FinishRequest) -> FinishedPlan:
+    with finance_db.transaction(write=True) as connection:
+        return finish_plan(connection, update)
 
 
 @app.get("/api/dashboard", operation_id="getDashboard", responses=READ_ERRORS)

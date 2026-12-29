@@ -1,9 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
 import { lazy, type ReactNode, type RefObject, Suspense, useState } from "react";
+import type { FinishedPlan } from "../api/generated";
 import { getOnboardingOptions } from "../api/generated/@tanstack/react-query.gen";
 import { Brand } from "../components/Brand";
 import { Alert, Button } from "../components/ui";
+import { Progress } from "./Progress";
+import { Finished } from "./ReviewPage";
 
 const Wizard = lazy(() => import("./Wizard"));
 
@@ -35,6 +38,21 @@ export function Setup({
     refetchOnReconnect: false,
   });
   const [started, start] = useState(false);
+  const [finished, setFinished] = useState<FinishedPlan>();
+  if (finished) {
+    return (
+      <main className="mx-auto max-w-[1100px] space-y-5 px-3 py-5 sm:px-8">
+        <Brand />
+        <div className="grid items-start gap-5 md:grid-cols-[15rem_minmax(0,1fr)]">
+          <Progress page="finish" />
+          <section className="min-w-0 space-y-5 rounded-2xl border border-line bg-white p-4 shadow-xs sm:p-7">
+            <h2 className="text-2xl font-bold tracking-tight">Your plan is saved</h2>
+            <Finished plan={finished} />
+          </section>
+        </div>
+      </main>
+    );
+  }
   const { data } = query;
   if (!query.isFetchedAfterMount || query.isPending) {
     return (
@@ -66,7 +84,7 @@ export function Setup({
           </p>
         }
       >
-        <Wizard initial={data} guard={guard} />
+        <Wizard initial={data} guard={guard} onFinish={setFinished} />
       </Suspense>
     );
   }

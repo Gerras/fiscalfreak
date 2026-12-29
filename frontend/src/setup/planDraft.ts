@@ -1,6 +1,7 @@
 import type {
   AccountDraft,
   BillDraft,
+  ContributionDraft,
   IncomeDraft,
   OnboardingDraft,
   ServiceDraft,
@@ -15,11 +16,18 @@ export interface PlanSection<T> {
   rows: T[];
 }
 
+/** Confirm existing balances separately from new transfers and retained spending cash. */
+export interface SavingsDraft extends PlanSection<ContributionDraft> {
+  existing: "" | "none" | "listed";
+  reserve: string;
+}
+
 /** Give the wizard complete section types while accepting drafts from earlier versions. */
 export interface PlanDraft extends OnboardingDraft {
   income: PlanSection<IncomeDraft>;
   bills: PlanSection<BillDraft>;
   services: PlanSection<ServiceDraft>;
+  savings: SavingsDraft;
 }
 
 /** Supply missing sections without changing saved answers or partial text. */
@@ -29,11 +37,12 @@ export function normalizeDraft(draft: OnboardingDraft): PlanDraft {
     income: { answer: "", rows: [], ...draft.income },
     bills: { answer: "", rows: [], ...draft.bills },
     services: { answer: "", rows: [], ...draft.services },
+    savings: { answer: "", existing: "", reserve: "", rows: [], ...draft.savings },
   };
 }
 
 /** Verify that an explicit answer agrees with the current rows. */
-function answerError(section: PlanSection<unknown>, label: string) {
+export function answerError(section: PlanSection<unknown>, label: string) {
   if (section.answer !== (section.rows.length > 0 ? "listed" : "none")) {
     return `Add ${label} or confirm you have none.`;
   }
