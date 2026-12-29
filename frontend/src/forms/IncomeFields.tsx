@@ -1,6 +1,5 @@
-import type { AnyFieldApi } from "@tanstack/react-form";
 import { Button } from "../components/ui";
-import { cadToCents, requiredCad } from "./drafts";
+import { cadToCents, requiredCad, rowValidators } from "./drafts";
 import { withFieldGroup } from "./form";
 
 /** Keep source identity, destination and raw amount together when rows move. */
@@ -16,15 +15,6 @@ export interface RejectedAmount {
   id: string;
   amount: string;
   message: string;
-}
-
-/** Recheck touched inputs when a row moves and its indexed fields remount. */
-function sourceValidators(validate: (input: { value: string }) => string | undefined) {
-  return {
-    onChange: validate,
-    onMount: ({ value, fieldApi }: { value: string; fieldApi: AnyFieldApi }) =>
-      fieldApi.state.meta.isTouched ? validate({ value }) : undefined,
-  };
 }
 
 /** Validate take-home pay independently of the schedule. */
@@ -63,7 +53,7 @@ export const IncomeFields = withFieldGroup({
               <legend className="font-medium">Income source {index + 1}</legend>
               <group.AppField
                 name={`sources[${index}].name`}
-                validators={sourceValidators(({ value }) =>
+                validators={rowValidators(({ value }) =>
                   value.trim() ? undefined : "Enter a source name.",
                 )}
               >
@@ -71,7 +61,7 @@ export const IncomeFields = withFieldGroup({
               </group.AppField>
               <group.AppField
                 name={`sources[${index}].amount`}
-                validators={sourceValidators(incomeAmount)}
+                validators={rowValidators(incomeAmount)}
               >
                 {(field) => (
                   <field.CadField
@@ -86,7 +76,7 @@ export const IncomeFields = withFieldGroup({
               </group.AppField>
               <group.AppField
                 name={`sources[${index}].accountId`}
-                validators={sourceValidators(({ value }) =>
+                validators={rowValidators(({ value }) =>
                   accounts.some((account) => account.id === value)
                     ? undefined
                     : "Select an account.",

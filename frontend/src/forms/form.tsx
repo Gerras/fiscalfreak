@@ -34,13 +34,18 @@ function ErrorMessage({ id, error }: { id: string; error: string }) {
 function TextField({
   label,
   decimal,
+  maxLength,
+  digitsOnly,
   error: serverError,
 }: {
   label: string;
   decimal?: boolean;
+  maxLength?: number;
+  digitsOnly?: boolean;
   error?: string;
 }) {
   const { field, control, error } = useControl<string>(serverError);
+  const inputMode = decimal ? "decimal" : "text";
   return (
     <div className="grid min-w-0 gap-1">
       <label htmlFor={control.id} className="text-sm font-medium">
@@ -49,9 +54,15 @@ function TextField({
       <input
         {...control}
         className={inputClass}
-        inputMode={decimal ? "decimal" : "text"}
+        maxLength={maxLength}
+        inputMode={digitsOnly ? "numeric" : inputMode}
         value={field.state.value}
-        onChange={(event) => field.handleChange(event.currentTarget.value)}
+        onChange={(event) => {
+          const value = event.currentTarget.value;
+          if (!digitsOnly || /^\d*$/.test(value)) {
+            field.handleChange(value);
+          }
+        }}
       />
       <ErrorMessage id={control.id} error={error} />
     </div>
@@ -59,13 +70,21 @@ function TextField({
 }
 
 /** Edit CAD as text so incomplete decimals survive blur and validation. */
-function CadField({ label, error }: { label: string; error?: string }) {
-  return <TextField label={`${label} (CAD)`} decimal error={error} />;
+function CadField({
+  label,
+  error,
+  maxLength,
+}: {
+  label: string;
+  error?: string;
+  maxLength?: number;
+}) {
+  return <TextField label={`${label} (CAD)`} decimal error={error} maxLength={maxLength} />;
 }
 
 /** Keep partial and invalid calendar dates editable in ISO format. */
-function DateField({ label }: { label: string }) {
-  return <TextField label={`${label} (YYYY-MM-DD)`} />;
+function DateField({ label, maxLength }: { label: string; maxLength?: number }) {
+  return <TextField label={`${label} (YYYY-MM-DD)`} maxLength={maxLength} />;
 }
 
 /** Use the option's stable ID as the selected value. */

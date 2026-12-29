@@ -9,6 +9,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import type { Dashboard } from "./api/generated";
 import { getDashboardOptions } from "./api/generated/@tanstack/react-query.gen";
+import { Brand } from "./components/Brand";
 import { DashboardTabs } from "./components/DashboardTabs";
 import { clearTableParams } from "./components/table/tableParams";
 import { Alert, StatCard, StatGrid } from "./components/ui";
@@ -19,6 +20,7 @@ import { Review } from "./pages/Review";
 import { Savings } from "./pages/Savings";
 import { Spending, SpendingSummary, useSpending } from "./pages/Spending";
 import { spendingLink } from "./pages/urlFilters";
+import { Setup, SetupLink } from "./setup/Setup";
 import { money, monthLabel } from "./utils";
 
 const tabs = [
@@ -170,8 +172,29 @@ function DashboardView({ data }: { data: Dashboard }) {
   );
 }
 
-/** Display the dashboard as soon as the initial report is available. */
+/** Route setup independently of the dashboard report and its tab selection. */
 export function App() {
+  const [setup, setSetup] = useState(window.location.hash === "#setup");
+  const guard = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    /** Check for unsaved setup edits before changing the active view. */
+    function update() {
+      const next = window.location.hash === "#setup";
+      if (!next && guard.current) {
+        window.history.replaceState(null, "", "#setup");
+        guard.current();
+        return;
+      }
+      setSetup(next);
+    }
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
+  return setup ? <Setup guard={guard} fallback={<DashboardPage />} /> : <DashboardPage />;
+}
+
+/** Display the dashboard as soon as the initial report is available. */
+function DashboardPage() {
   const { data, isPending } = useQuery(getDashboardOptions());
   const unavailable = isPending ? (
     <p role="status">Loading dashboard…</p>
@@ -184,23 +207,8 @@ export function App() {
   return (
     <main className="mx-auto max-w-[1400px] space-y-5 px-3 py-5 sm:px-7 sm:py-7 lg:px-10">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <img
-            src="/assets/fiscalfreak.png"
-            alt=""
-            width="64"
-            height="64"
-            className="size-14 object-contain sm:size-16"
-          />
-          <div>
-            <h1 className="text-3xl leading-none font-extrabold tracking-tighter">
-              Fiscal<span className="text-brand">Freak</span>
-            </h1>
-            <p className="mt-1 text-xs font-medium text-muted sm:text-sm">
-              Get weirdly into your finances.
-            </p>
-          </div>
-        </div>
+        <Brand />
+        <SetupLink />
         {data && (
           <p className="flex items-center gap-2 text-xs text-muted sm:text-sm">
             <CalendarDays size={16} aria-hidden />
