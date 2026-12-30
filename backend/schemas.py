@@ -347,6 +347,50 @@ class OnboardingDraft(Model):
         return accounts
 
 
+class SettingsPlan(Revision):
+    """Saved defaults and separately maintained Monthly exceptions."""
+    plan: OnboardingDraft
+    archivedAccounts: list[str]
+    overrides: dict[str, MonthlyPlan]
+    readOnlyReason: str | None
+
+
+class HouseholdEdit(Model):
+    section: Literal["household"]
+    values: HouseholdDraft
+
+
+class AccountsEdit(Model):
+    section: Literal["accounts"]
+    values: list[AccountDraft] = Field(max_length=100)
+
+
+class IncomeEdit(Model):
+    section: Literal["income"]
+    values: IncomeSectionDraft
+
+
+class BillsEdit(Model):
+    section: Literal["bills"]
+    values: BillsSectionDraft
+
+
+class ServicesEdit(Model):
+    section: Literal["services"]
+    values: ServicesSectionDraft
+
+
+class SavingsEdit(Model):
+    section: Literal["savings"]
+    values: SavingsSectionDraft
+
+
+class SettingsUpdate(Revision):
+    edit: HouseholdEdit | AccountsEdit | IncomeEdit | BillsEdit | ServicesEdit | SavingsEdit = Field(
+        discriminator="section"
+    )
+
+
 class DraftUpdate(Revision):
     page: Literal["household", "accounts", "income", "bills", "services", "savings", "review", "finish"]
     draft: OnboardingDraft

@@ -205,6 +205,7 @@ class Household(Base):
     first_month: Mapped[str | None] = mapped_column(Text)
     reserve_cents: Mapped[int | None]
     name: Mapped[str | None] = mapped_column(Text)
+    plan_revision: Mapped[int] = mapped_column(server_default="0")
 
 
 class Draft(Base):
