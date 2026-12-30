@@ -105,7 +105,7 @@ export const ContributionFields = withFieldGroup({
           }}
         </group.Subscribe>
         <group.AppField name="amount" validators={rowValidators(planAmount)}>
-          {(field) => <field.CadField label="Total to save" maxLength={64} />}
+          {(field) => <field.CadField label="Total to save" />}
         </group.AppField>
         <group.AppField
           name="remaining"
@@ -114,7 +114,7 @@ export const ContributionFields = withFieldGroup({
             onChangeListenTo: ["amount"],
           }}
         >
-          {(field) => <field.CadField label="Still to transfer" maxLength={64} />}
+          {(field) => <field.CadField label="Still to transfer" />}
         </group.AppField>
         <p className="text-sm text-muted sm:col-span-2">
           Saving $200 and already moved $75? Enter $200 total and $125 still to transfer. Enter 0 if

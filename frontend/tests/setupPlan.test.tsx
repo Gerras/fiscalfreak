@@ -68,7 +68,7 @@ test("resuming preserves the exact unfinished pay amount", async () => {
   const { addTwiceMonthlyIncome, saveAndResume, saves } = await PlanDriver.open("income");
   await addTwiceMonthlyIncome(createIncomeDraft({ amount: "2500." }));
   await saveAndResume();
-  expect(screen.getByLabelText(/Take-home pay/)).toHaveValue("2500.");
+  expect(screen.getByLabelText(/Take-home pay/)).toHaveValue("2,500.");
   expect(saves.at(-1)?.draft.income?.rows?.[0].amount).toBe("2500.");
 });
 

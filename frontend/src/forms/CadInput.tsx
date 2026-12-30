@@ -2,6 +2,8 @@ import { type ComponentProps, useState } from "react";
 import { inputClass } from "../components/ui";
 import { cadDraft, cadToCents } from "./drafts";
 
+const maxDraftCharacters = 64;
+
 /** Group dollars without rounding cents or discarding an unfinished decimal. */
 function groupDollars(raw: string) {
   if (!/^\d*(?:\.\d{0,2})?$/.test(raw)) {
@@ -13,7 +15,7 @@ function groupDollars(raw: string) {
 }
 
 /** Keep formatting out of the draft, including the zero padding shown after editing. */
-export function BalanceInput({
+export function CadInput({
   value,
   change,
   onBlur,
@@ -37,7 +39,15 @@ export function BalanceInput({
         className={`${inputClass} w-full pl-8 tabular-nums`}
         inputMode="decimal"
         value={groupDollars(display)}
-        onFocus={() => setEditing(true)}
+        onFocus={(event) => {
+          // Keep the full amount selected when removing display-only padding on focus.
+          const el = event.currentTarget;
+          if (display !== amount) {
+            el.value = groupDollars(amount);
+            el.select();
+          }
+          setEditing(true);
+        }}
         onBlur={(event) => {
           setEditing(false);
           onBlur?.(event);
@@ -56,7 +66,10 @@ export function BalanceInput({
         onChange={(event) => {
           const el = event.currentTarget;
           const raw = el.value.replaceAll(",", "");
-          if (raw.length > 64 || !/^\d*(?:\.\d{0,2})?$/.test(raw)) {
+          if (
+            raw.length + Number(negative) > maxDraftCharacters ||
+            !/^\d*(?:\.\d{0,2})?$/.test(raw)
+          ) {
             return;
           }
           const before = el.value.slice(0, el.selectionStart ?? el.value.length);

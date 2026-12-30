@@ -130,7 +130,7 @@ export const SavingsPage = withFieldGroup({
             It stays in your account. Enter 0 if you don’t need a cushion.
           </p>
           <group.AppField name="reserve" validators={rowValidators(planAmount)}>
-            {(field) => <field.CadField label="Cash reserve" maxLength={64} />}
+            {(field) => <field.CadField label="Cash reserve" />}
           </group.AppField>
           <p className="text-sm text-muted">
             For example, if you have $800 left and keep $500 in reserve, you have $300 to spend.

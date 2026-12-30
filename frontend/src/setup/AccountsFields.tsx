@@ -1,85 +1,10 @@
 import type { AccountDraft } from "../api/generated";
 import { Button } from "../components/ui";
-import { cadToCents, requiredCad, requiredDate, rowValidators } from "../forms/drafts";
+import { rowValidators } from "../forms/drafts";
 import { withFieldGroup } from "../forms/form";
+import { balanceError, cardDay, dateError, newAccount } from "./accountDraft";
 
 const accountLimit = 100;
-const maxAmountCents = 10 ** 12;
-
-/** Start a new account with its own identity, even if another has the same ending. */
-function newAccount(): AccountDraft {
-  return {
-    id: crypto.randomUUID(),
-    name: "",
-    kind: "chequing",
-    institution: "",
-    lastFour: "",
-    spending: true,
-    balance: "",
-    balanceDate: "",
-    closingDay: "",
-    dueDay: "",
-  };
-}
-
-/** Accept unknown card dates or an explicit day of the month. */
-function cardDay({ value }: { value: string }) {
-  if (value && !/^(?:0?[1-9]|[12]\d|3[01])$/.test(value)) {
-    return "Enter a day from 1 to 31.";
-  }
-}
-
-/** Require a dated balance for spending cash or whenever either value is supplied. */
-function balanceError(value: string, account: AccountDraft) {
-  if (account.kind === "savings" || account.spending || value || account.balanceDate) {
-    const balance = cadToCents(value);
-    if (balance != null && Math.abs(balance) > maxAmountCents) {
-      return "Enter a balance within $10,000,000,000.";
-    }
-    return requiredCad({ value });
-  }
-}
-
-/** Keep a date attached to each reported opening balance. */
-function dateError(value: string, account: AccountDraft) {
-  if (account.kind === "savings" || account.spending || value || account.balance) {
-    return requiredDate({ value });
-  }
-}
-
-/** Recheck all account fields when the account page is no longer mounted. */
-export function validateAccounts(accounts: AccountDraft[]) {
-  if (!accounts.some((account) => account.spending && account.kind !== "card")) {
-    return "Include at least one account in available cash.";
-  }
-  for (const [index, account] of accounts.entries()) {
-    const label = `Account ${index + 1}.`;
-    if (!account.name.trim() || (account.lastFour && account.lastFour.length !== 4)) {
-      return `${label} Check the name and last four digits.`;
-    }
-    if (account.kind === "cash" && (account.institution || account.lastFour)) {
-      return `${label} Clear the institution and last four digits.`;
-    }
-    if (account.kind === "card") {
-      if (
-        account.spending ||
-        account.balance ||
-        account.balanceDate ||
-        cardDay({ value: account.dueDay }) ||
-        cardDay({ value: account.closingDay })
-      ) {
-        return `${label} Check the card details.`;
-      }
-    } else if (
-      account.dueDay ||
-      account.closingDay ||
-      balanceError(account.balance, account) ||
-      dateError(account.balanceDate, account)
-    ) {
-      return `${label} Check the balance and date.`;
-    }
-  }
-}
 
 /** Edit one account and clear answers that no longer apply after a change of type. */
 const AccountFields = withFieldGroup({
@@ -155,10 +80,18 @@ const AccountFields = withFieldGroup({
             kind === "card" ? (
               <>
                 <group.AppField name={`${row}.closingDay`} validators={rowValidators(cardDay)}>
-                  {(field) => <field.TextField label="Closing day (optional)" maxLength={8} />}
+                  {(field) => (
+                    <field.TextField
+                      label="Closing day (1–31, optional)"
+                      digitsOnly
+                      maxLength={2}
+                    />
+                  )}
                 </group.AppField>
                 <group.AppField name={`${row}.dueDay`} validators={rowValidators(cardDay)}>
-                  {(field) => <field.TextField label="Due day (optional)" maxLength={8} />}
+                  {(field) => (
+                    <field.TextField label="Due day (1–31, optional)" digitsOnly maxLength={2} />
+                  )}
                 </group.AppField>
               </>
             ) : (
@@ -175,7 +108,12 @@ const AccountFields = withFieldGroup({
                     onChangeListenTo: [`${row}.kind`, `${row}.spending`, `${row}.balanceDate`],
                   }}
                 >
-                  {(field) => <field.BalanceField allowOverdraft={kind !== "cash"} />}
+                  {(field) => (
+                    <field.CadField
+                      label="Opening balance"
+                      allowOverdraft={kind !== "cash" || field.state.value.startsWith("-")}
+                    />
+                  )}
                 </group.AppField>
                 <group.AppField
                   name={`${row}.balanceDate`}
@@ -184,7 +122,15 @@ const AccountFields = withFieldGroup({
                     onChangeListenTo: [`${row}.kind`, `${row}.spending`, `${row}.balance`],
                   }}
                 >
-                  {(field) => <field.DateField label="Balance date" maxLength={16} />}
+                  {(field) => (
+                    <div className="space-y-1">
+                      <field.DateField label="Balance date" maxLength={16} />
+                      <p className="text-sm text-muted">
+                        When was this balance accurate? Use today for a current balance or the date
+                        shown on your statement.
+                      </p>
+                    </div>
+                  )}
                 </group.AppField>
               </>
             )
@@ -203,8 +149,8 @@ export const AccountsFields = withFieldGroup({
       {(accounts) => (
         <div className="space-y-4">
           <p className="text-sm text-muted">
-            Institution and last four digits help match Scotiabank, BMO and Rogers CSV files. Add a
-            balance and date for each savings account and each account you include in available
+            Give each account a distinct name so you can tell them apart, even if the last four
+            digits match. Enter a dated balance for savings and any account included in available
             cash.
           </p>
           {accounts.state.value.map(({ id }, index) => (

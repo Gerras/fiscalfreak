@@ -32,7 +32,7 @@ test("unpaid follows an edited bill total", async () => {
 test("resuming a partial payment keeps the unpaid amount editable", async () => {
   const { user, saveAndResume } = await openBill("50");
   expect(screen.getByRole("radio", { name: "Partly paid" })).toBeChecked();
-  expect(screen.getByLabelText(/Still to pay/)).toHaveValue("50");
+  expect(screen.getByLabelText(/Still to pay/)).toHaveValue("50.00");
   await user.click(screen.getByRole("radio", { name: "Paid" }));
   await saveAndResume();
   expect(screen.getByRole("radio", { name: "Paid" })).toBeChecked();

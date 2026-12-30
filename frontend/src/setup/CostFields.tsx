@@ -67,7 +67,7 @@ export const CostFields = withFieldGroup({
       )}
       {!awaiting && (
         <group.AppField name="amount" validators={rowValidators(planAmount)}>
-          {(field) => <field.CadField label="Full amount" maxLength={64} />}
+          {(field) => <field.CadField label="Full amount" />}
         </group.AppField>
       )}
       {!card && (
@@ -134,7 +134,7 @@ export const CostFields = withFieldGroup({
                             invalid={field.state.meta.errors.length > 0}
                             change={field.handleChange}
                           >
-                            <field.CadField label="Still to pay" maxLength={64} />
+                            <field.CadField label="Still to pay" />
                           </PaymentStatus>
                         )}
                       </group.Subscribe>

@@ -1,7 +1,7 @@
 import { createFormHook, createFormHookContexts } from "@tanstack/react-form";
 import { type ReactNode, useId } from "react";
 import { inputClass, Select } from "../components/ui";
-import { BalanceInput } from "./BalanceInput";
+import { CadInput } from "./CadInput";
 import { Calendar, type CalendarOptions } from "./Calendar";
 
 const { formContext, fieldContext, useFieldContext } = createFormHookContexts();
@@ -32,22 +32,19 @@ function ErrorMessage({ id, error }: { id: string; error: string }) {
   );
 }
 
-/** Preserve the raw draft for text, currency and calendar inputs. */
+/** Preserve text drafts and restrict numeric identifiers and day fields to digits. */
 function TextField({
   label,
-  decimal,
   maxLength,
   digitsOnly,
   error: serverError,
 }: {
   label: string;
-  decimal?: boolean;
   maxLength?: number;
   digitsOnly?: boolean;
   error?: string;
 }) {
   const { field, control, error } = useControl<string>(serverError);
-  const inputMode = decimal ? "decimal" : "text";
   return (
     <div className="grid min-w-0 gap-1">
       <label htmlFor={control.id} className="text-sm font-medium">
@@ -57,7 +54,7 @@ function TextField({
         {...control}
         className={inputClass}
         maxLength={maxLength}
-        inputMode={digitsOnly ? "numeric" : inputMode}
+        inputMode={digitsOnly ? "numeric" : "text"}
         value={field.state.value}
         onChange={(event) => {
           const value = event.currentTarget.value;
@@ -71,16 +68,24 @@ function TextField({
   );
 }
 
-/** Display account balances as currency while keeping the original decimal string in the form. */
-function BalanceField({ allowOverdraft }: { allowOverdraft: boolean }) {
-  const { field, control, error } = useControl<string>();
+/** Format every wizard amount as CAD. Only account balances support an overdraft. */
+function CadField({
+  label,
+  error: serverError,
+  allowOverdraft,
+}: {
+  label: string;
+  error?: string;
+  allowOverdraft?: boolean;
+}) {
+  const { field, control, error } = useControl<string>(serverError);
   return (
     <div className="grid min-w-0 gap-1">
       <label htmlFor={control.id} className="text-sm font-medium">
-        Opening balance (CAD)
+        {label} (CAD)
       </label>
-      <BalanceInput {...control} value={field.state.value} change={field.handleChange} />
-      {(allowOverdraft || field.state.value.startsWith("-")) && (
+      <CadInput {...control} value={field.state.value} change={field.handleChange} />
+      {allowOverdraft && (
         <label className="flex items-center gap-2 text-sm text-muted">
           <input
             type="checkbox"
@@ -97,19 +102,6 @@ function BalanceField({ allowOverdraft }: { allowOverdraft: boolean }) {
       <ErrorMessage id={control.id} error={error} />
     </div>
   );
-}
-
-/** Edit CAD as text so incomplete decimals survive blur and validation. */
-function CadField({
-  label,
-  error,
-  maxLength,
-}: {
-  label: string;
-  error?: string;
-  maxLength?: number;
-}) {
-  return <TextField label={`${label} (CAD)`} decimal error={error} maxLength={maxLength} />;
 }
 
 /** Let users pick a date or keep an unfinished ISO value in their saved draft. */
@@ -208,7 +200,6 @@ export const { useAppForm, withFieldGroup } = createFormHook({
   formContext,
   fieldComponents: {
     TextField,
-    BalanceField,
     CadField,
     DateField,
     SelectField,

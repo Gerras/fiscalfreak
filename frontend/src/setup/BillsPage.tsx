@@ -88,6 +88,10 @@ export const BillsPage = withFieldGroup({
                     Enter the full bill. Your payment status tells us how much to set aside. No
                     money moves here. For a shared statement, select all the cards it covers.
                   </p>
+                  <p className="text-sm text-muted">
+                    Two fixed mortgage payments each month? Add a monthly bill for each due date,
+                    such as “Mortgage 1st” and “Mortgage 15th”. Enter the amount of each payment.
+                  </p>
                   <PlanRows
                     section={section}
                     label="Bill"

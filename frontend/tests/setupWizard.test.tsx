@@ -52,6 +52,7 @@ test("welcome, untouched validation and Enter advance only after a valid save", 
   expect(month).toHaveFocus();
   expect(month).toBeInvalid();
   await user.type(month, "2027-03");
+  await user.selectOptions(screen.getByLabelText(/How should we group spending/), "custom");
   const day = screen.getByLabelText(/Cycle end day/);
   await user.type(day, "29{Enter}");
   expect(day).toHaveFocus();
