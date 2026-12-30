@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { button, openPlan } from "./planEditor";
+import * as PlanDriver from "./planDriver";
 import { bank, cards, cloud, internet, none, pay, statement, visa } from "./planFixtures";
 
 const sections = [
@@ -15,8 +15,8 @@ const sections = [
 ] as const;
 
 test.each(sections)("$page blocks progress without an answer", async ({ page, draft }) => {
-  const { user, saves } = await openPlan(page, draft);
-  await user.click(button("Continue"));
+  const { user, saves } = await PlanDriver.open(page, draft);
+  await user.click(PlanDriver.button("Continue"));
   expect(await screen.findByText(/or confirm you have none/)).toHaveFocus();
   expect(saves).toHaveLength(0);
 });
@@ -24,30 +24,30 @@ test.each(sections)("$page blocks progress without an answer", async ({ page, dr
 test.each(sections)(
   "$label saves an explicit empty section",
   async ({ page, label, next, draft }) => {
-    const { user, saves } = await openPlan(page, draft);
+    const { user, saves } = await PlanDriver.open(page, draft);
     await user.click(screen.getByRole("checkbox", { name: label }));
-    await user.click(button("Continue"));
+    await user.click(PlanDriver.button("Continue"));
     expect(await screen.findByRole("heading", { name: next })).toBeVisible();
     expect(saves.at(-1)?.draft[page]).toEqual({ answer: "none", rows: [] });
   },
 );
 
 test("Continue focuses an incomplete take-home amount", async () => {
-  const { user, addTwiceMonthlyIncome } = await openPlan("income");
+  const { user, addTwiceMonthlyIncome } = await PlanDriver.open("income");
   await addTwiceMonthlyIncome({ ...pay, amount: "2500." });
-  await user.click(button("Continue"));
+  await user.click(PlanDriver.button("Continue"));
   expect(screen.getByLabelText(/Take-home pay/)).toHaveFocus();
 });
 
 test("two monthly pay days must differ", async () => {
-  const { user, addTwiceMonthlyIncome } = await openPlan("income");
+  const { user, addTwiceMonthlyIncome } = await PlanDriver.open("income");
   await addTwiceMonthlyIncome({ ...pay, day: "15", secondDay: "15" });
-  await user.click(button("Continue"));
+  await user.click(PlanDriver.button("Continue"));
   expect(screen.getByLabelText("Second pay day (1–31)")).toBeInvalid();
 });
 
 test("resuming preserves the exact unfinished pay amount", async () => {
-  const { addTwiceMonthlyIncome, saveAndResume, saves } = await openPlan("income");
+  const { addTwiceMonthlyIncome, saveAndResume, saves } = await PlanDriver.open("income");
   await addTwiceMonthlyIncome({ ...pay, amount: "2500." });
   await saveAndResume();
   expect(screen.getByLabelText(/Take-home pay/)).toHaveValue("2500.");
@@ -55,23 +55,25 @@ test("resuming preserves the exact unfinished pay amount", async () => {
 });
 
 test("Continue focuses an impossible biweekly payday", async () => {
-  const { user } = await openPlan("income", {
+  const { user } = await PlanDriver.open("income", {
     income: {
       answer: "listed",
       rows: [{ ...pay, frequency: "biweekly", day: "", secondDay: "", payday: "2027-02-29" }],
     },
   });
-  await user.click(button("Continue"));
+  await user.click(PlanDriver.button("Continue"));
   expect(screen.getByLabelText(/Known payday/)).toHaveFocus();
 });
 
 test("switching pay schedules clears old dates and preserves the source ID", async () => {
-  const { user, saves } = await openPlan("income", { income: { answer: "listed", rows: [pay] } });
+  const { user, saves } = await PlanDriver.open("income", {
+    income: { answer: "listed", rows: [pay] },
+  });
   const schedule = screen.getByLabelText("Pay schedule");
   await user.selectOptions(schedule, "biweekly");
   await user.type(screen.getByLabelText(/Known payday/), "2027-03-12");
   await user.selectOptions(schedule, "irregular");
-  await user.click(button("Continue"));
+  await user.click(PlanDriver.button("Continue"));
   expect(await screen.findByRole("heading", { name: "Bills and obligations" })).toBeVisible();
   expect(saves.at(-1)?.draft.income?.rows?.[0]).toMatchObject({
     id: pay.id,
@@ -84,41 +86,44 @@ test("switching pay schedules clears old dates and preserves the source ID", asy
 });
 
 test("the remaining bill amount cannot exceed the planned amount", async () => {
-  const { user, addBill } = await openPlan("bills", { income: none });
+  const { user, addBill } = await PlanDriver.open("bills", { income: none });
   const bill = await addBill({ ...internet, amount: "80" });
   const remaining = bill.getByLabelText(/Remaining/);
   await user.type(remaining, "81");
-  await user.click(button("Continue"));
+  await user.click(PlanDriver.button("Continue"));
   expect(remaining).toHaveFocus();
 });
 
 test("a paid bill saves an explicit zero remaining", async () => {
-  const { user, saves, addBill } = await openPlan("bills", { income: none });
+  const { user, saves, addBill } = await PlanDriver.open("bills", { income: none });
   const bill = await addBill(internet);
   await user.type(bill.getByLabelText(/Remaining/), "0");
-  await user.click(button("Continue"));
+  await user.click(PlanDriver.button("Continue"));
   expect(await screen.findByRole("heading", { name: "Recurring expenses" })).toBeVisible();
   expect(saves.at(-1)?.draft.bills?.rows?.[0].remaining).toBe("0");
 });
 
 test("an annual bill due in a later month has no remaining amount this month", async () => {
-  const { user, saves, addBill } = await openPlan("bills", { income: none });
+  const { user, saves, addBill } = await PlanDriver.open("bills", { income: none });
   const bill = await addBill({ ...cloud, due: "2027-07-01" });
   expect(bill.queryByLabelText(/Remaining/)).not.toBeInTheDocument();
-  await user.click(button("Continue"));
+  await user.click(PlanDriver.button("Continue"));
   expect(await screen.findByRole("heading", { name: "Recurring expenses" })).toBeVisible();
   expect(saves.at(-1)?.draft.bills?.rows?.[0]).toMatchObject({ due: "2027-07-01", remaining: "" });
 });
 
 test("every card needs a statement link", async () => {
-  const { user, addPendingStatement } = await openPlan("bills", { accounts: cards, income: none });
+  const { user, addPendingStatement } = await PlanDriver.open("bills", {
+    accounts: cards,
+    income: none,
+  });
   await addPendingStatement("Visa", "bank");
-  await user.click(button("Continue"));
+  await user.click(PlanDriver.button("Continue"));
   expect(await screen.findByText(/Add a statement for each card/)).toHaveFocus();
 });
 
 test("a shared statement keeps both card IDs when moved ahead of another bill", async () => {
-  const { user, saves } = await openPlan("bills", {
+  const { user, saves } = await PlanDriver.open("bills", {
     accounts: cards,
     income: none,
     bills: { answer: "listed", rows: [internet, statement] },
@@ -126,7 +131,7 @@ test("a shared statement keeps both card IDs when moved ahead of another bill", 
   const row = within(screen.getByRole("group", { name: "Bill 2" }));
   await user.click(row.getByLabelText("Extra"));
   await user.click(row.getByRole("button", { name: "Move up" }));
-  await user.click(button("Continue"));
+  await user.click(PlanDriver.button("Continue"));
   expect(await screen.findByRole("heading", { name: "Recurring expenses" })).toBeVisible();
   expect(saves.at(-1)?.draft.bills?.rows).toMatchObject([
     { id: statement.id, cardIds: ["visa", "extra"] },
@@ -135,7 +140,7 @@ test("a shared statement keeps both card IDs when moved ahead of another bill", 
 });
 
 test("marking a statement as pending clears both amounts", async () => {
-  const { user, saves } = await openPlan("bills", {
+  const { user, saves } = await PlanDriver.open("bills", {
     accounts: [bank, visa],
     income: none,
     bills: {
@@ -152,7 +157,7 @@ test("marking a statement as pending clears both amounts", async () => {
     },
   });
   await user.click(screen.getByLabelText("Awaiting statement"));
-  await user.click(button("Continue"));
+  await user.click(PlanDriver.button("Continue"));
   expect(await screen.findByRole("heading", { name: "Recurring expenses" })).toBeVisible();
   expect(saves.at(-1)?.draft.bills?.rows?.[0]).toMatchObject({
     amount: "",

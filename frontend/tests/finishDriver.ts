@@ -1,12 +1,15 @@
 import { screen } from "@testing-library/react";
 import type { ContributionDraft, OnboardingDraft } from "../src/api/generated";
 import { installReview, noObligations } from "./finishFixtures";
-import { addedRow, button, openPlan } from "./planEditor";
+import * as PlanDriver from "./planDriver";
 import { none } from "./planFixtures";
 
 /** Open the savings page with earlier questions answered and optional saved transfers. */
 export async function openSavings(draft: Partial<OnboardingDraft> = {}) {
-  const { user, saves, saveAndResume } = await openPlan("savings", { ...noObligations, ...draft });
+  const { user, saves, saveAndResume } = await PlanDriver.open("savings", {
+    ...noObligations,
+    ...draft,
+  });
 
   /** Enter a transfer between accounts, including the outstanding portion. */
   async function addContribution({
@@ -17,8 +20,8 @@ export async function openSavings(draft: Partial<OnboardingDraft> = {}) {
     amount,
     remaining,
   }: Omit<ContributionDraft, "id">) {
-    await user.click(button("Add contribution"));
-    const row = addedRow(/^Contribution \d+$/);
+    await user.click(PlanDriver.button("Add contribution"));
+    const row = PlanDriver.addedRow(/^Contribution \d+$/);
     await user.type(row.getByLabelText("Contribution name"), name);
     await user.selectOptions(row.getByLabelText("From account"), sourceId);
     await user.selectOptions(row.getByLabelText(/To account/), destinationId);
@@ -34,7 +37,7 @@ export async function openSavings(draft: Partial<OnboardingDraft> = {}) {
 /** Start with a saved reserve and wait for the review to show its acknowledgement. */
 export async function openShortfall({ failOnce = false } = {}) {
   const { revisions, requests } = installReview({ failOnce });
-  const { user, saves } = await openPlan("review", {
+  const { user, saves } = await PlanDriver.open("review", {
     ...noObligations,
     savings: { ...none, existing: "none", reserve: "3500" },
   });
@@ -42,11 +45,11 @@ export async function openShortfall({ failOnce = false } = {}) {
 
   /** Change the reserve and wait for the revised review. */
   async function reviseReserve(value: string) {
-    await user.click(button("Edit savings"));
+    await user.click(PlanDriver.button("Edit savings"));
     const reserve = await screen.findByLabelText(/Cash reserve/);
     await user.clear(reserve);
     await user.type(reserve, value);
-    await user.click(button("Continue"));
+    await user.click(PlanDriver.button("Continue"));
     return screen.findByLabelText(/I understand/);
   }
 
@@ -57,7 +60,7 @@ export async function openShortfall({ failOnce = false } = {}) {
 export async function openFailedFinish() {
   const review = await openShortfall({ failOnce: true });
   await review.user.click(review.acknowledgement);
-  await review.user.click(button("Finish setup"));
+  await review.user.click(PlanDriver.button("Finish setup"));
   const error = await screen.findByText(/Could not finish setup/);
   return { ...review, error };
 }

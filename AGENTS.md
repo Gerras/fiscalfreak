@@ -22,7 +22,8 @@ Give each test one behavior and a name that describes the expected outcome. Seve
 can verify that outcome. Start on the relevant page with a saved draft from MSW and `renderPage`.
 Keep the full journey in Playwright.
 
-Follow the test driver in `frontend/tests/planEditor.ts` and the examples in
+Name driver modules `<feature>Driver.ts` and import them as `<Feature>Driver` so the driver is
+easy to spot in each test. Follow `frontend/tests/planDriver.ts` and the examples in
 `frontend/tests/setupPlan.test.tsx`. Group related interactions in small typed functions. Await
 dependent actions in order, locate controls by role or label and scope repeated rows with `within`.
 Use `findBy` for elements that appear asynchronously. Keep simple clicks, the inputs that matter
@@ -30,11 +31,13 @@ and the expected results visible in the test. Put shared fictional data and MSW 
 fixtures such as `frontend/tests/planFixtures.ts`.
 
 ```ts
+import * as PlanDriver from "./planDriver";
+
 test("a paid bill saves an explicit zero remaining", async () => {
-  const { user, saves, addBill } = await openPlan("bills", { income: none });
+  const { user, saves, addBill } = await PlanDriver.open("bills", { income: none });
   const bill = await addBill(internet);
   await user.type(bill.getByLabelText(/Remaining/), "0");
-  await user.click(button("Continue"));
+  await user.click(PlanDriver.button("Continue"));
   expect(await screen.findByRole("heading", { name: "Recurring expenses" })).toBeVisible();
   expect(saves.at(-1)?.draft.bills?.rows?.[0].remaining).toBe("0");
 });

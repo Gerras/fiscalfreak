@@ -2,40 +2,40 @@ import { screen, waitFor } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import type { ReviewIssue } from "../src/api/generated";
-import { openFailedFinish, openSavings, openShortfall } from "./finishEditor";
+import * as FinishDriver from "./finishDriver";
 import { installReview, nest, transfer } from "./finishFixtures";
-import { button, openPlan } from "./planEditor";
+import * as PlanDriver from "./planDriver";
 import { bank, none } from "./planFixtures";
 import { server } from "./server";
 
 test("listed savings balances require confirmation", async () => {
-  const { user } = await openSavings({ accounts: [bank, nest] });
+  const { user } = await FinishDriver.openSavings({ accounts: [bank, nest] });
   expect(screen.getByText(/Nest · \$1,200.00/)).toBeVisible();
-  await user.click(button("Continue"));
+  await user.click(PlanDriver.button("Continue"));
   expect(screen.getByLabelText("Existing savings")).toHaveFocus();
 });
 
 test("the amount left to transfer cannot exceed the contribution", async () => {
-  const { user, addContribution } = await openSavings({
+  const { user, addContribution } = await FinishDriver.openSavings({
     accounts: [bank, nest],
     savings: { ...none, existing: "listed", reserve: "0" },
   });
   const row = await addContribution({ ...transfer, amount: "200", remaining: "201" });
-  await user.click(button("Continue"));
+  await user.click(PlanDriver.button("Continue"));
   expect(row.getByLabelText(/Still to transfer/)).toHaveFocus();
 });
 
 test("an unfinished cash reserve blocks review", async () => {
-  const { user, saves } = await openSavings({
+  const { user, saves } = await FinishDriver.openSavings({
     savings: { ...none, existing: "none", reserve: "3." },
   });
-  await user.click(button("Continue"));
+  await user.click(PlanDriver.button("Continue"));
   expect(screen.getByLabelText(/Cash reserve/)).toHaveFocus();
   expect(saves).toHaveLength(0);
 });
 
 test("resuming preserves an unfinished reserve and a fully transferred contribution", async () => {
-  const { user, saves, addContribution, saveAndResume } = await openSavings({
+  const { user, saves, addContribution, saveAndResume } = await FinishDriver.openSavings({
     accounts: [bank, nest],
   });
   await user.selectOptions(screen.getByLabelText("Existing savings"), "listed");
@@ -52,11 +52,11 @@ test("resuming preserves an unfinished reserve and a fully transferred contribut
 
 test("confirming no savings or contributions saves the reserve for review", async () => {
   const { revisions } = installReview();
-  const { user, saves } = await openSavings();
+  const { user, saves } = await FinishDriver.openSavings();
   await user.selectOptions(screen.getByLabelText("Existing savings"), "none");
   await user.click(screen.getByLabelText("No planned contributions"));
   await user.type(screen.getByLabelText(/Cash reserve/), "3500");
-  await user.click(button("Continue"));
+  await user.click(PlanDriver.button("Continue"));
   expect(await screen.findByText("Cash shortfall of $500.00")).toBeVisible();
   expect(saves.at(-1)?.draft.savings).toEqual({
     answer: "none",
@@ -68,39 +68,42 @@ test("confirming no savings or contributions saves the reserve for review", asyn
 });
 
 test("a cash shortfall requires acknowledgement before finishing", async () => {
-  const { user, acknowledgement } = await openShortfall();
+  const { user, acknowledgement } = await FinishDriver.openShortfall();
   expect(screen.getByText("Cash shortfall of $500.00")).toBeVisible();
-  expect(button("Finish setup")).toBeDisabled();
+  expect(PlanDriver.button("Finish setup")).toBeDisabled();
   await user.click(acknowledgement);
-  expect(button("Finish setup")).toBeEnabled();
+  expect(PlanDriver.button("Finish setup")).toBeEnabled();
 });
 
 test("editing savings requires fresh acknowledgement for the revised review", async () => {
-  const { user, saves, acknowledgement, reviseReserve, revisions } = await openShortfall();
+  const { user, saves, acknowledgement, reviseReserve, revisions } =
+    await FinishDriver.openShortfall();
   await user.click(acknowledgement);
   const revised = await reviseReserve("3500.00");
   expect(revised).not.toBeChecked();
-  expect(button("Finish setup")).toBeDisabled();
+  expect(PlanDriver.button("Finish setup")).toBeDisabled();
   expect(saves.at(-1)?.draft).not.toHaveProperty("acknowledged");
   expect(revisions).toHaveLength(2);
   expect(revisions[1]).toBeGreaterThan(revisions[0]);
 });
 
 test("finishing after an edit submits the latest revision", async () => {
-  const { user, acknowledgement, reviseReserve, revisions, requests } = await openShortfall();
+  const { user, acknowledgement, reviseReserve, revisions, requests } =
+    await FinishDriver.openShortfall();
   await user.click(acknowledgement);
   const revised = await reviseReserve("3500.00");
   await user.click(revised);
-  await user.click(button("Finish setup"));
+  await user.click(PlanDriver.button("Finish setup"));
   expect(await screen.findByRole("heading", { name: "Your plan is saved" })).toBeVisible();
   expect(requests).toEqual([{ revision: revisions.at(-1), acknowledged: true }]);
 });
 
 test("a failed finish retains acknowledgement and retries the same revision", async () => {
-  const { user, acknowledgement, revisions, requests, error } = await openFailedFinish();
+  const { user, acknowledgement, revisions, requests, error } =
+    await FinishDriver.openFailedFinish();
   expect(error).toBeVisible();
   expect(acknowledgement).toBeChecked();
-  await user.click(button("Finish setup"));
+  await user.click(PlanDriver.button("Finish setup"));
   expect(await screen.findByRole("heading", { name: "Your plan is saved" })).toBeVisible();
   expect(requests).toEqual([
     { revision: revisions[0], acknowledged: true },
@@ -109,8 +112,8 @@ test("a failed finish retains acknowledgement and retries the same revision", as
 });
 
 test("double-clicking the retry submits only one more finish request", async () => {
-  const { user, requests } = await openFailedFinish();
-  await user.dblClick(button("Finish setup"));
+  const { user, requests } = await FinishDriver.openFailedFinish();
+  await user.dblClick(PlanDriver.button("Finish setup"));
   expect(await screen.findByRole("heading", { name: "Your plan is saved" })).toBeVisible();
   expect(requests).toHaveLength(2);
 });
@@ -124,7 +127,7 @@ test("a review error returns to the first invalid page and focuses its field", a
       } satisfies ReviewIssue),
     ),
   );
-  await openPlan("review", { accounts: [{ ...bank, balance: "2." }] });
+  await PlanDriver.open("review", { accounts: [{ ...bank, balance: "2." }] });
   const balance = await screen.findByLabelText(/Opening balance/);
   await waitFor(() => expect(balance).toHaveFocus());
   expect(balance).toHaveValue("2.");
