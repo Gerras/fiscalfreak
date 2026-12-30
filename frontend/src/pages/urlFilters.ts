@@ -4,7 +4,8 @@ const storageKeys = { status: "fiscalfreak.budget.status", month: "fiscalfreak.s
 export type Preference = keyof typeof storageKeys;
 type Filters = Partial<Record<Preference | "day" | "category", string>>;
 
-export function restoreFilter(key: Preference, choices: string[], fallback = "") {
+/** Resolve the URL and saved preference before the first render, without writing either. */
+export function resolveFilter(key: Preference, choices: string[], fallback = "") {
   const url = new URL(window.location.href);
   let value = url.searchParams.get(key) ?? "";
   if (!choices.includes(value)) {
@@ -18,12 +19,20 @@ export function restoreFilter(key: Preference, choices: string[], fallback = "")
     value = fallback;
   }
   const reset = key === "month" && value !== url.searchParams.get(key);
-  saveFilters(reset ? { month: value, day: "", category: "" } : { [key]: value });
+  const filters: Filters = reset ? { month: value, day: "", category: "" } : { [key]: value };
+  applyFilters(url, filters);
+  return { url, filters, value };
+}
+
+/** Normalize bookmarks and remember the preference only after the tab is active. */
+export function restoreFilter(key: Preference, choices: string[], fallback = "") {
+  const { url, filters, value } = resolveFilter(key, choices, fallback);
+  persist(url, filters, false);
   return value;
 }
 
-export function saveFilters(filters: Filters, push = false) {
-  const url = new URL(window.location.href);
+/** Apply a filter change to a detached URL, including dependent pagination. */
+function applyFilters(url: URL, filters: Filters) {
   if (filters.month !== undefined && filters.month !== url.searchParams.get("month")) {
     url.searchParams.delete("t.transactions.page");
   }
@@ -34,6 +43,17 @@ export function saveFilters(filters: Filters, push = false) {
       url.searchParams.delete(key);
     }
   }
+}
+
+/** Save user changes without waiting for a browser navigation event. */
+export function saveFilters(filters: Filters, push = false) {
+  const url = new URL(window.location.href);
+  applyFilters(url, filters);
+  persist(url, filters, push);
+}
+
+/** Write bookmark state and the two supported local preferences. */
+function persist(url: URL, filters: Filters, push: boolean) {
   if (url.href !== window.location.href) {
     if (push) {
       window.history.pushState(null, "", url);

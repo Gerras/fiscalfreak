@@ -34,7 +34,7 @@ export function useSpending(data: Dashboard, active: boolean) {
     params,
     change,
     cycle: !!data.cycle_day,
-    isPending: report.isPending,
+    report,
   };
 }
 
@@ -135,19 +135,12 @@ export function SpendingSummary({
   );
 }
 
+/** Start from the dashboard totals while the selected month's detailed queries refresh. */
 export function Spending({ state }: { state: SpendingState }) {
-  const { months, month, period, summary, params, change, isPending } = state;
-  if (months.length === 0) {
+  const { months, month, period, summary, params, change, report } = state;
+  if (!period || !params) {
     return <Card title="Spending">No reporting periods available.</Card>;
   }
-  if (!period || !params) {
-    return <p role="status">Loading spending…</p>;
-  }
-  const unavailable = isPending ? (
-    <p role="status">Loading spending…</p>
-  ) : (
-    <Alert>Spending could not be loaded. Choose another month or refresh to try again.</Alert>
-  );
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -167,18 +160,25 @@ export function Spending({ state }: { state: SpendingState }) {
           transactions only.
         </Alert>
       )}
-      {summary ? (
-        <SpendingReport
-          key={month}
-          period={period}
-          summary={summary}
-          days={state.days}
-          params={params}
-          change={change}
-        />
-      ) : (
-        unavailable
+      {report.isError && (
+        <Alert>
+          {summary
+            ? "Unable to refresh spending. Showing the last available summary."
+            : "Spending details could not be loaded."}{" "}
+          <button type="button" className="underline" onClick={() => report.refetch()}>
+            Retry
+          </button>
+        </Alert>
       )}
+      <SpendingReport
+        key={month}
+        month={month}
+        period={period}
+        summary={summary}
+        days={state.days}
+        params={params}
+        change={change}
+      />
     </>
   );
 }
