@@ -19,6 +19,7 @@ def submission():
                    lastFour="0012", spending=True, balance=" 25.", balanceDate="2027-",
                    closingDay="", dueDay="")
     return dict(revision=0, page="accounts", draft=dict(
+        income=dict(answer="", rows=[]), bills=dict(answer="", rows=[]), services=dict(answer="", rows=[]),
         household=dict(name=" Maple ", firstMonth="2027-03", cycleDay=""),
         accounts=[account, dict(account, id="bank-2", balance="0", spending=False)],
     ))
@@ -32,9 +33,12 @@ async def assert_state(client, state):
 
 async def test_resume_after_reopen_and_dashboard_edit(household_db, open_client):
     data = submission()
+    # Older clients sent only the household and accounts. New sections start unanswered.
+    draft = data["draft"]
+    legacy = dict(data, draft=dict(household=draft["household"], accounts=draft["accounts"]))
     async with open_client() as client:
         await assert_state(client, "pristine")
-        response = await client.put(SAVE, json=data)
+        response = await client.put(SAVE, json=legacy)
         assert response.status_code == 200
         assert response.headers["cache-control"] == "no-store"
         assert response.json() == dict(data, state="draft", revision=1)
@@ -53,6 +57,48 @@ async def test_resume_after_reopen_and_dashboard_edit(household_db, open_client)
         assert (await reopened.put(SAVE, json=data)).json() == dict(data, state="draft", revision=2)
         assert (await reopened.put(SAVE, json=data)).status_code == 409
         assert (await reopened.get("/api/savings")).json()["revision"] == 1
+
+
+@pytest.fixture
+def linked_draft():
+    data = submission()
+    data["draft"].update(
+        income=dict(answer="listed", rows=[dict(
+            id="salary", name="Pay", accountId="bank-1", frequency="twice-monthly",
+            amount="2500.", day="15", secondDay="31", payday="",
+        )]),
+        bills=dict(answer="listed", rows=[dict(
+            id="internet", name="Internet", fundingId="bank-1", cardIds=[],
+            awaitingStatement=False, amount="80.00", remaining="0", due="2027-03-",
+            frequency="monthly", estimated=False,
+        )]),
+        services=dict(answer="listed", rows=[dict(
+            id="service", name="Internet", billId="internet", paymentId="",
+            amount="", remaining="", due="", frequency="", estimated=False,
+        )]),
+    )
+    return data
+
+
+async def test_resume_plan_sections_with_partial_text_and_stable_links(client, linked_draft):
+    for revision, page in enumerate(("income", "bills", "services", "savings")):
+        update = dict(linked_draft, page=page, revision=revision)
+        response = await client.put(SAVE, json=update)
+        assert response.status_code == 200
+        expected = dict(update, state="draft", revision=revision + 1)
+        assert response.json() == expected
+        assert (await client.get(STATE)).json() == expected
+
+
+async def test_duplicate_bill_id_preserves_saved_links(client, linked_draft):
+    saved = await client.put(SAVE, json=linked_draft)
+    assert saved.status_code == 200
+    linked_draft["draft"]["bills"]["rows"] *= 2
+    invalid = dict(linked_draft, revision=1, page="bills")
+    response = await client.put(SAVE, json=invalid)
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Invalid plan"}
+    assert (await client.get(STATE)).json() == saved.json()
 
 
 async def test_two_tabs_cannot_save_same_revision(client):

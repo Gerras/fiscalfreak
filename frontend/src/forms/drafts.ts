@@ -45,6 +45,22 @@ export function requiredCad({ value }: { value: string }) {
   }
 }
 
+const maxAmountCents = 10 ** 12;
+/** Apply the calculation engine's non-negative CAD range to each obligation. */
+export function planAmount({ value }: { value: string }) {
+  const error = requiredCad({ value });
+  if (error) {
+    return error;
+  }
+  const cents = cadToCents(value);
+  if (cents != null && cents < 0) {
+    return "Enter a non-negative amount.";
+  }
+  if (cents != null && cents > maxAmountCents) {
+    return "Enter no more than $10,000,000,000.";
+  }
+}
+
 /** Check a calendar date without a local time zone or rollover into the next month. */
 export function requiredDate({ value }: { value: string }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000-")) {
