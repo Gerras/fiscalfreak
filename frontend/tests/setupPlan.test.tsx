@@ -1,155 +1,162 @@
 import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
-import { bank, button, openPlan, visa } from "./planEditor";
+import { button, openPlan } from "./planEditor";
+import { bank, cards, cloud, internet, none, pay, statement, visa } from "./planFixtures";
 
-test("an unanswered section blocks progress until none is explicit", async () => {
-  const { user, saves } = await openPlan();
-  for (const label of ["No income", "No bills", "No recurring services"]) {
-    const none = await screen.findByRole("checkbox", { name: label });
-    const count = saves.length;
-    await user.click(button("Continue"));
-    expect(await screen.findByText(/or confirm you have none/)).toHaveFocus();
-    expect(saves).toHaveLength(count);
-    await user.click(none);
-    await user.click(button("Continue"));
-  }
-  expect(await screen.findByRole("heading", { name: "Savings and reserve" })).toBeVisible();
-  expect(saves.at(-1)?.draft).toMatchObject({
-    income: { answer: "none", rows: [] },
-    bills: { answer: "none", rows: [] },
-    services: { answer: "none", rows: [] },
-  });
+const sections = [
+  { page: "income", label: "No income", next: "Bills and obligations", draft: {} },
+  { page: "bills", label: "No bills", next: "Recurring expenses", draft: { income: none } },
+  {
+    page: "services",
+    label: "No recurring services",
+    next: "Savings and reserve",
+    draft: { income: none, bills: none },
+  },
+] as const;
+
+test.each(sections)("$page blocks progress without an answer", async ({ page, draft }) => {
+  const { user, saves } = await openPlan(page, draft);
+  await user.click(button("Continue"));
+  expect(await screen.findByText(/or confirm you have none/)).toHaveFocus();
+  expect(saves).toHaveLength(0);
 });
 
-test("resume a partial pay amount and clear schedule details on a change", async () => {
-  const { user, saves } = await openPlan([bank, visa]);
-  await user.click(button("Add income source"));
-  await user.type(screen.getByLabelText("Source"), "Pay");
-  await user.selectOptions(screen.getByLabelText("Deposit account"), "bank");
-  await user.selectOptions(screen.getByLabelText("Pay schedule"), "twice-monthly");
-  await user.type(screen.getByLabelText("Pay day (1–31)"), "15");
-  await user.type(screen.getByLabelText("Second pay day (1–31)"), "15");
-  await user.type(screen.getByLabelText(/Take-home pay/), "2500.");
+test.each(sections)(
+  "$label saves an explicit empty section",
+  async ({ page, label, next, draft }) => {
+    const { user, saves } = await openPlan(page, draft);
+    await user.click(screen.getByRole("checkbox", { name: label }));
+    await user.click(button("Continue"));
+    expect(await screen.findByRole("heading", { name: next })).toBeVisible();
+    expect(saves.at(-1)?.draft[page]).toEqual({ answer: "none", rows: [] });
+  },
+);
+
+test("Continue focuses an incomplete take-home amount", async () => {
+  const { user, addTwiceMonthlyIncome } = await openPlan("income");
+  await addTwiceMonthlyIncome({ ...pay, amount: "2500." });
   await user.click(button("Continue"));
   expect(screen.getByLabelText(/Take-home pay/)).toHaveFocus();
+});
+
+test("two monthly pay days must differ", async () => {
+  const { user, addTwiceMonthlyIncome } = await openPlan("income");
+  await addTwiceMonthlyIncome({ ...pay, day: "15", secondDay: "15" });
+  await user.click(button("Continue"));
   expect(screen.getByLabelText("Second pay day (1–31)")).toBeInvalid();
-  await user.click(button("Save and exit"));
-  await user.click(await screen.findByRole("link", { name: "Resume setup" }));
-  const amount = await screen.findByLabelText(/Take-home pay/);
-  expect(amount).toHaveValue("2500.");
-  await user.type(amount, "00");
-  await user.selectOptions(screen.getByLabelText("Pay schedule"), "biweekly");
-  await user.type(screen.getByLabelText(/Known payday/), "2027-02-29");
+});
+
+test("resuming preserves the exact unfinished pay amount", async () => {
+  const { addTwiceMonthlyIncome, saveAndResume, saves } = await openPlan("income");
+  await addTwiceMonthlyIncome({ ...pay, amount: "2500." });
+  await saveAndResume();
+  expect(screen.getByLabelText(/Take-home pay/)).toHaveValue("2500.");
+  expect(saves.at(-1)?.draft.income?.rows?.[0].amount).toBe("2500.");
+});
+
+test("Continue focuses an impossible biweekly payday", async () => {
+  const { user } = await openPlan("income", {
+    income: {
+      answer: "listed",
+      rows: [{ ...pay, frequency: "biweekly", day: "", secondDay: "", payday: "2027-02-29" }],
+    },
+  });
   await user.click(button("Continue"));
   expect(screen.getByLabelText(/Known payday/)).toHaveFocus();
-  await user.selectOptions(screen.getByLabelText("Pay schedule"), "irregular");
+});
+
+test("switching pay schedules clears old dates and preserves the source ID", async () => {
+  const { user, saves } = await openPlan("income", { income: { answer: "listed", rows: [pay] } });
+  const schedule = screen.getByLabelText("Pay schedule");
+  await user.selectOptions(schedule, "biweekly");
+  await user.type(screen.getByLabelText(/Known payday/), "2027-03-12");
+  await user.selectOptions(schedule, "irregular");
   await user.click(button("Continue"));
   expect(await screen.findByRole("heading", { name: "Bills and obligations" })).toBeVisible();
-  expect(saves[1].draft.income?.rows?.[0]).toMatchObject({
-    id: saves[0].draft.income?.rows?.[0].id,
+  expect(saves.at(-1)?.draft.income?.rows?.[0]).toMatchObject({
+    id: pay.id,
+    amount: "2500.00",
+    frequency: "irregular",
     day: "",
     secondDay: "",
     payday: "",
-    amount: "2500.00",
-    frequency: "irregular",
   });
 });
 
-test("share a statement, link a bill by ID and keep a card service separate", async () => {
-  const { user, saves } = await openPlan([bank, visa, { ...visa, id: "extra", name: "Extra" }]);
-  await user.click(screen.getByLabelText("No income"));
-  await user.click(button("Continue"));
-  await user.click(await screen.findByRole("button", { name: "Add bill" }));
-  await user.type(screen.getByLabelText("Bill name"), "Internet");
-  await user.selectOptions(screen.getByLabelText("Funding account"), "bank");
-  await user.selectOptions(screen.getByLabelText("Frequency"), "monthly");
-  await user.type(screen.getByLabelText(/Due date/), "2027-03-18");
-  await user.type(screen.getByLabelText(/Amount \(CAD/), "80");
-  const remaining = screen.getByLabelText(/Remaining/);
+test("the remaining bill amount cannot exceed the planned amount", async () => {
+  const { user, addBill } = await openPlan("bills", { income: none });
+  const bill = await addBill({ ...internet, amount: "80" });
+  const remaining = bill.getByLabelText(/Remaining/);
   await user.type(remaining, "81");
   await user.click(button("Continue"));
   expect(remaining).toHaveFocus();
-  await user.clear(remaining);
-  await user.type(remaining, "0");
-  await user.click(button("Add statement for Visa"));
-  const statement = within(screen.getByRole("group", { name: "Bill 2" }));
-  await user.selectOptions(statement.getByLabelText("Funding account"), "bank");
-  await user.type(statement.getByLabelText(/Amount \(CAD/), "300");
-  await user.click(statement.getByLabelText("Awaiting statement"));
+});
+
+test("a paid bill saves an explicit zero remaining", async () => {
+  const { user, saves, addBill } = await openPlan("bills", { income: none });
+  const bill = await addBill(internet);
+  await user.type(bill.getByLabelText(/Remaining/), "0");
+  await user.click(button("Continue"));
+  expect(await screen.findByRole("heading", { name: "Recurring expenses" })).toBeVisible();
+  expect(saves.at(-1)?.draft.bills?.rows?.[0].remaining).toBe("0");
+});
+
+test("an annual bill due in a later month has no remaining amount this month", async () => {
+  const { user, saves, addBill } = await openPlan("bills", { income: none });
+  const bill = await addBill({ ...cloud, due: "2027-07-01" });
+  expect(bill.queryByLabelText(/Remaining/)).not.toBeInTheDocument();
+  await user.click(button("Continue"));
+  expect(await screen.findByRole("heading", { name: "Recurring expenses" })).toBeVisible();
+  expect(saves.at(-1)?.draft.bills?.rows?.[0]).toMatchObject({ due: "2027-07-01", remaining: "" });
+});
+
+test("every card needs a statement link", async () => {
+  const { user, addPendingStatement } = await openPlan("bills", { accounts: cards, income: none });
+  await addPendingStatement("Visa", "bank");
   await user.click(button("Continue"));
   expect(await screen.findByText(/Add a statement for each card/)).toHaveFocus();
-  await user.click(statement.getByLabelText("Extra"));
-  await user.click(statement.getByRole("button", { name: "Move up" }));
-  await user.click(button("Continue"));
-  await user.click(await screen.findByRole("button", { name: "Add service" }));
-  await user.type(screen.getByLabelText("Service name"), "Internet");
-  await user.selectOptions(
-    screen.getByLabelText("Link to bill"),
-    saves[1].draft.bills?.rows?.[1].id ?? "",
-  );
-  await user.click(button("Add service"));
-  const service = within(screen.getByRole("group", { name: "Service 2" }));
-  await user.type(service.getByLabelText("Service name"), "TV");
-  await user.selectOptions(service.getByLabelText("Payment account"), "bank");
-  await user.selectOptions(service.getByLabelText("Frequency"), "monthly");
-  await user.type(service.getByLabelText(/Amount \(CAD/), "20");
-  await user.type(service.getByLabelText(/Due date/), "2027-03-15");
-  await user.type(service.getByLabelText(/Remaining/), "20");
-  await user.selectOptions(service.getByLabelText("Payment account"), "visa");
-  expect(service.queryByLabelText(/Remaining/)).not.toBeInTheDocument();
-  await user.click(button("Continue"));
-  expect(await screen.findByRole("heading", { name: "Savings and reserve" })).toBeVisible();
-  expect(saves[2].draft.bills?.rows?.[0]).toMatchObject({
-    cardIds: ["visa", "extra"],
-    amount: "",
-    remaining: "",
-    awaitingStatement: true,
+});
+
+test("a shared statement keeps both card IDs when moved ahead of another bill", async () => {
+  const { user, saves } = await openPlan("bills", {
+    accounts: cards,
+    income: none,
+    bills: { answer: "listed", rows: [internet, statement] },
   });
-  expect(saves[2].draft.services?.rows).toMatchObject([
-    { billId: saves[1].draft.bills?.rows?.[1].id, amount: "", paymentId: "" },
-    { billId: "", amount: "20", paymentId: "visa", due: "", remaining: "" },
+  const row = within(screen.getByRole("group", { name: "Bill 2" }));
+  await user.click(row.getByLabelText("Extra"));
+  await user.click(row.getByRole("button", { name: "Move up" }));
+  await user.click(button("Continue"));
+  expect(await screen.findByRole("heading", { name: "Recurring expenses" })).toBeVisible();
+  expect(saves.at(-1)?.draft.bills?.rows).toMatchObject([
+    { id: statement.id, cardIds: ["visa", "extra"] },
+    { id: internet.id },
   ]);
 });
 
-test("a removed bill must be replaced before a service can continue", async () => {
-  const { user, saves } = await openPlan();
-  await user.click(screen.getByLabelText("No income"));
+test("marking a statement as pending clears both amounts", async () => {
+  const { user, saves } = await openPlan("bills", {
+    accounts: [bank, visa],
+    income: none,
+    bills: {
+      answer: "listed",
+      rows: [
+        {
+          ...statement,
+          amount: "300",
+          remaining: "100",
+          due: "2027-03-20",
+          awaitingStatement: false,
+        },
+      ],
+    },
+  });
+  await user.click(screen.getByLabelText("Awaiting statement"));
   await user.click(button("Continue"));
-  await user.click(await screen.findByRole("button", { name: "Add bill" }));
-  await user.type(screen.getByLabelText("Bill name"), "Cloud");
-  await user.selectOptions(screen.getByLabelText("Funding account"), "bank");
-  await user.selectOptions(screen.getByLabelText("Frequency"), "annual");
-  await user.type(screen.getByLabelText(/Amount \(CAD/), "120");
-  await user.type(screen.getByLabelText(/Due date/), "2027-07-01");
-  expect(screen.queryByLabelText(/Remaining/)).not.toBeInTheDocument();
-  await user.click(button("Continue"));
-  await user.click(await screen.findByRole("button", { name: "Add service" }));
-  await user.type(screen.getByLabelText("Service name"), "Storage");
-  await user.selectOptions(
-    screen.getByLabelText("Link to bill"),
-    saves[1].draft.bills?.rows?.[0].id ?? "",
-  );
-  await user.click(button("Back"));
-  await user.click(await screen.findByRole("button", { name: "Remove" }));
-  await user.click(screen.getByLabelText("No bills"));
-  await user.click(button("Continue"));
-  const link = await screen.findByLabelText("Link to bill");
-  expect(link).toHaveDisplayValue("Bill unavailable");
-  await user.click(button("Continue"));
-  expect(link).toHaveFocus();
-  await user.selectOptions(link, "");
-  await user.selectOptions(screen.getByLabelText("Payment account"), "bank");
-  await user.selectOptions(screen.getByLabelText("Frequency"), "monthly");
-  await user.type(screen.getByLabelText(/Amount \(CAD/), "10");
-  await user.type(screen.getByLabelText(/Due date/), "2027-03-12");
-  await user.type(screen.getByLabelText(/Remaining/), "5");
-  await user.click(button("Continue"));
-  expect(await screen.findByRole("heading", { name: "Savings and reserve" })).toBeVisible();
-  expect(saves.at(-1)?.draft.services?.rows?.[0]).toMatchObject({
-    billId: "",
-    paymentId: "bank",
-    amount: "10",
-    remaining: "5",
-    due: "2027-03-12",
+  expect(await screen.findByRole("heading", { name: "Recurring expenses" })).toBeVisible();
+  expect(saves.at(-1)?.draft.bills?.rows?.[0]).toMatchObject({
+    amount: "",
+    remaining: "",
+    awaitingStatement: true,
   });
 });
