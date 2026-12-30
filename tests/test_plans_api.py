@@ -9,6 +9,8 @@ pytestmark = [pytest.mark.api, pytest.mark.anyio]
 
 
 async def test_monthly_and_legacy_share_revisions(client):
+    with finance_db.session(write=True) as db:
+        db.execute("INSERT INTO bills (id, position, name) VALUES ('utility', 3, 'Utility')")
     plan = {"cash": -125, "amount-3": 1234, "remaining-3": 0, "carry-3": False}
     update = {"month": "2026-01", "revision": 0, "plan": plan}
     response = await client.put("/api/monthly", json=update)
@@ -20,6 +22,32 @@ async def test_monthly_and_legacy_share_revisions(client):
     update.update(revision=1, plan={})
     assert (await client.put("/monthly", json=update)).json() == {"revision": 2}
     assert (await client.get("/monthly")).json()["2026-01"]["plan"] == {}
+
+
+async def test_new_bill_indices_follow_saved_rows_and_remain_editable(client):
+    with finance_db.session(write=True) as db:
+        db.executemany(
+            "INSERT INTO bills (id, position, name) VALUES (?, ?, ?)",
+            ((str(i), i, f"Utility {i}") for i in range(12)),
+        )
+        db.execute("""
+            INSERT INTO bill_months (month, bill_id, amount_cents, remaining_cents, due)
+            VALUES ('2027-03', '11', 120, 20, '2027-03-16')
+        """)
+    update = {"month": "2027-03", "revision": 0, "plan": {"remaining-11": 0}}
+    saved = await client.put("/api/monthly", json=update)
+    assert saved.status_code == 200
+    assert saved.json() == {"revision": 1}
+    data = (await client.get("/api/monthly")).json()
+    assert data["snapshot"]["names"][-1] == "Utility 11"
+    assert data["snapshot"]["billMonths"]["2027-03"]["11"]["remaining"] == 20
+    assert data["plans"]["2027-03"]["plan"] == {"remaining-11": 0}
+
+    invalid = dict(update, revision=1, plan={"remaining-12": 1})
+    rejected = await client.put("/api/monthly", json=invalid)
+    assert rejected.status_code == 400
+    assert rejected.json() == {"detail": "Invalid monthly plan"}
+    assert (await client.get("/api/monthly")).json() == data
 
 
 @pytest.fixture
@@ -52,7 +80,6 @@ async def test_savings_conflict_preserves_winner(client, savings_plan):
     pytest.param({"reserve": -1}, id="negative-reserve"),
     pytest.param({"amount-0": 0.5}, id="fractional-cents"),
     pytest.param({"include-1": 1}, id="numeric-include"),
-    pytest.param({"remaining-9": 100}, id="unknown-bill"),
     pytest.param({"invented": False}, id="unknown-setting"),
 ])
 async def test_invalid_monthly_plan_does_not_create_a_month(client, plan):
@@ -77,6 +104,15 @@ async def test_negative_reserve_leaves_saved_month_unchanged(client):
     current = await client.get("/api/monthly")
     assert current.status_code == 200
     assert current.json()["plans"]["2027-03"] == saved
+
+
+async def test_unknown_bill_does_not_create_a_month(client):
+    response = await client.put("/api/monthly", json={
+        "month": "2026-01", "revision": 0, "plan": {"remaining-9": 100},
+    })
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Invalid monthly plan"}
+    assert (await client.get("/monthly")).json() == {}
 
 
 @pytest.mark.parametrize("name, amount", [

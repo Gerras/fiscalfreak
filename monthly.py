@@ -1,39 +1,15 @@
-"""Import the Monthly sheet snapshot and collect dated balances for the planner."""
+"""Read the local Monthly plan and collect dated bank balances and statement PDFs."""
 import csv
 import datetime as dt
-import json
-import re
-import sys
 from decimal import Decimal
+import re
 
+from sqlalchemy import func, select
+
+from database.models import (
+    AccountBalance, Bill, BillMonth, Contribution, Household, MonthlyPlan, PlanAccount, StatementCard,
+)
 import finance_db
-from settings import load_household
-
-
-def sheet_labels(profile):
-    """Return the expected sheet labels in the household's saved bill order."""
-    monthly = profile["monthly"]
-    labels = [bill["sheetLabel"] for bill in monthly["bills"]]
-    labels.extend([monthly["cashLabel"], monthly["reserveLabel"]])
-    return [label.strip().lower() for label in labels]
-
-
-def planner_defaults(profile=None):
-    """Expose bill settings and the optional sheet link, omitting account identifiers."""
-    if profile is None:
-        profile = load_household()
-    sheet = profile["googleSheets"]
-    monthly = profile["monthly"]
-    document, tab = sheet["documentId"], sheet["monthlyTabId"]
-    url = f"https://docs.google.com/spreadsheets/d/{document}/edit?gid={tab}#gid={tab}" if document else None
-    cards = {account.get("billIndex") for account in profile["accounts"]}
-    defaults = [
-        dict(card=i in cards, midmonth=bill["midmonth"], include=bill["include"],
-             carry=bill["carry"], excludeFrom=bill.get("excludeFrom"))
-        for i, bill in enumerate(monthly["bills"])
-    ]
-    names = [bill["name"] for bill in monthly["bills"]]
-    return dict(names=names, billDefaults=defaults, firstMonth=monthly["firstMonth"], sheetUrl=url)
 
 
 def minor_units(value):
@@ -42,83 +18,92 @@ def minor_units(value):
     return int(round(Decimal(str(value).replace(",", "").replace("$", "")) * 100))
 
 
-def import_sheet(rows, as_of, *, profile=None):
-    """Read unformatted A1 through the last month in row 14, including serial dates."""
-    if profile is None:
-        profile = load_household()
-    if [row[0].strip().lower() for row in rows[1:12]] != sheet_labels(profile):
-        raise ValueError("Monthly sheet rows changed. Check the labels before refreshing.")
-    history = {}
-    for index, serial in enumerate(rows[0][3:], 3):
-        if not serial:
-            continue
-        month = dt.date(1899, 12, 30) + dt.timedelta(days=int(serial))
-        values = [minor_units(row[index]) if index < len(row) else None for row in rows[1:11]]
-        if any(value is not None for value in values):
-            history[month.strftime("%Y-%m")] = values
-    current = [minor_units(row[1]) if len(row) > 1 else None for row in rows[1:12]]
-    remaining = current[:9]
-    cash, reserve = current[9:]
-    if cash is not None and reserve is not None:
-        due = [amount or 0 for amount in remaining]
-        midmonth = sum(amount for amount, bill in zip(due, profile["monthly"]["bills"]) if bill["midmonth"])
-        if (cash - reserve - sum(due) != minor_units(rows[12][1])
-                or cash - reserve - midmonth != minor_units(rows[13][1])):
-            raise ValueError("Monthly formulas changed. Check both cash calculations.")
-    return dict(asOf=as_of.isoformat(), cash=cash, reserve=reserve, remaining=remaining,
-                history=history)
+def _bill_defaults(connection, snapshot):
+    """Keep original override keys for migrated bills and use saved positions for new bills."""
+    names, defaults = [], []
+    card = select(StatementCard.bill_id).where(StatementCard.bill_id == Bill.id).exists()
+    bills = select(Bill, card.label("card"), PlanAccount.spending).outerjoin(
+        PlanAccount, PlanAccount.id == Bill.funding_id
+    ).order_by(Bill.position)
+    for row in connection.execute(bills).mappings():
+        index = row["legacy_index"] if row["legacy_index"] is not None else row["position"]
+        names.append(row["name"] or f"Bill {index + 1}")
+        defaults.append(dict(index=index, card=bool(row["card"]), spending=row["spending"] != 0,
+                             midmonth=bool(row["midmonth"]), include=bool(row["included"]),
+                             carry=bool(row["carry"]), excludeFrom=row["exclude_from"]))
+
+    # A predecessor database may have amounts without a corresponding household profile.
+    # Only identify the slots that actually exist, without borrowing example bill names.
+    indices = set(range(len(snapshot["remaining"])))
+    for amounts in snapshot["history"].values():
+        indices.update(range(len(amounts) - 1))
+    db = connection.connection.driver_connection
+    for field, in db.execute("SELECT DISTINCT field FROM monthly_overrides"):
+        if match := re.fullmatch(r"(?:midmonth|include|carry|amount|remaining)-(\d+)", field):
+            indices.add(int(match[1]))
+    for index in sorted(indices - {bill["index"] for bill in defaults}):
+        names.append(f"Bill {index + 1}")
+        defaults.append(dict(index=index, card=False, spending=True, midmonth=False,
+                             include=True, carry=False, excludeFrom=None))
+    return names, defaults
 
 
-def bank_balances(folder, profile=None):
-    if profile is None:
-        profile = load_household()
-    balances = {}
-    endings = [account["lastFour"] for account in profile["accounts"] if account["provider"] == "scotia-bank"]
-    paths = [path for ending in endings for path in folder.glob(f"Ultimate_Package_{ending}_*.csv")]
-    for path in sorted(paths):
-        with path.open(encoding="utf-8-sig", newline="") as source:
-            # Newest first. The first row on a date is its closing balance.
-            for row in csv.DictReader(source):
-                date = dt.date.fromisoformat(row["Date"]).isoformat()
-                balances.setdefault(date, minor_units(row["Balance"]))
-    return dict(sorted(balances.items()))
+def bill_indices(connection):
+    """Validate edits against this household inside the revision-checked write transaction."""
+    snapshot = finance_db.read_monthly(connection.connection.driver_connection) or dict(remaining=[], history={})
+    _, defaults = _bill_defaults(connection, snapshot)
+    return {bill["index"] for bill in defaults}
 
 
-def statement_balance(text, *, profile=None):
-    if profile is None:
-        profile = load_household()
-    text = " ".join(text.split())
-    markers = {"scotia-visa": ("Scotia Momentum", "Visa Infinite"),
-               "bmo": ("BMO", "Mastercard"), "rogers": ("Rogers", "Mastercard")}
-    matches = {
-        account["billIndex"] for account in profile["accounts"]
-        if account.get("billIndex") is not None and account["provider"] in markers
-        and all(marker in text for marker in markers[account["provider"]])
-        and account["lastFour"] in text
-    }
-    if len(matches) != 1:
-        return None
-    card = profile["monthly"]["bills"][matches.pop()]["name"]
-    due = re.search(r"payment due date\s*:?\s*([A-Za-z]{3,9})\.? (\d{1,2}),? (\d{4})", text, re.I)
-    amount = re.search(r"(?:new balance|statement balance)[^\d$-]{0,8}\$?([\d,]+\.\d{2})(?!\d)", text, re.I)
-    if not due or not amount or re.match(r"\s*(?:cr\b|-)", text[amount.end():], re.I):
-        return None
-    date = dt.datetime.strptime(f"{due[1][:3]} {due[2]} {due[3]}", "%b %d %Y").date()
-    return dict(card=card, due=date.isoformat(), amount=minor_units(amount[1]))
+def _cash_balances(connection):
+    """Combine the latest known amounts for selected spending accounts on each balance date."""
+    spending = set(connection.scalars(select(PlanAccount.id).where(PlanAccount.spending == 1)))
+    if not spending:
+        db = connection.connection.driver_connection
+        return False, dict(db.execute("SELECT date, amount_cents FROM balances ORDER BY date"))
+    amounts, balances = {}, {}
+    dated = select(AccountBalance.account_id, AccountBalance.as_of, AccountBalance.amount_cents).where(
+        AccountBalance.account_id.in_(spending)
+    ).order_by(AccountBalance.as_of, AccountBalance.source == "opening", AccountBalance.source)
+    for account, date, amount in connection.execute(dated):
+        amounts[account] = amount
+        if amounts.keys() == spending:
+            balances[date] = sum(amounts.values())
+    return True, balances
 
 
-def planner_snapshot(db, *, profile=None):
-    """Use the last intake or a blank plan that can be edited before a sheet import."""
-    if profile is None:
-        profile = load_household()
-    snapshot = finance_db.read_monthly(db)
-    if snapshot is None:
-        snapshot = dict(asOf="", cash=None, reserve=None,
-                        remaining=[None] * len(profile["monthly"]["bills"]), history={})
-    snapshot.update(planner_defaults(profile))
+def planner_snapshot(connection):
+    """Project dated obligations and legacy imports without modifying the stored records."""
+    db = connection.connection.driver_connection
+    snapshot = finance_db.read_monthly(db) or dict(asOf="", cash=None, reserve=None,
+                                                   remaining=[], history={})
+    household = connection.execute(select(Household.first_month, Household.reserve_cents)).one_or_none()
+    if household and household.reserve_cents is not None:
+        snapshot["reserve"] = household.reserve_cents
+    names, defaults = _bill_defaults(connection, snapshot)
+    snapshot.update(names=names, billDefaults=defaults, billMonths={}, contributions={})
+    snapshot["spendingCash"], snapshot["balances"] = _cash_balances(connection)
+    occurrences = select(BillMonth.month, func.coalesce(Bill.legacy_index, Bill.position),
+                         BillMonth.amount_cents, BillMonth.remaining_cents, BillMonth.due,
+                         BillMonth.awaiting_statement).join(Bill).order_by(BillMonth.month, Bill.position)
+    for month, index, amount, remaining, due, awaiting in connection.execute(occurrences):
+        snapshot["billMonths"].setdefault(month, {})[index] = dict(
+            amount=amount, remaining=remaining, due=due, awaitingStatement=bool(awaiting))
+    contributions = select(Contribution.id, Contribution.name, Contribution.due,
+                           Contribution.remaining_cents, PlanAccount.spending).join(
+        PlanAccount, PlanAccount.id == Contribution.source_id
+    ).order_by(Contribution.due, Contribution.id)
+    for identifier, name, due, remaining, spending in connection.execute(contributions):
+        snapshot["contributions"].setdefault(due[:7], []).append(
+            dict(id=identifier, name=name, due=due, remaining=remaining, spending=bool(spending)))
+    months = set(snapshot["history"]) | set(snapshot["billMonths"]) | set(snapshot["contributions"])
+    months.update(connection.scalars(select(MonthlyPlan.month)))
+    if household and household.first_month:
+        months.add(household.first_month)
+    snapshot["initialMonth"] = household.first_month if household and household.reserve_cents is not None else None
+    snapshot["firstMonth"] = min(months, default="2000-01")
     payments = db.execute("SELECT paid_through FROM monthly_payments").fetchone()
     snapshot["paidThrough"] = payments[0] if payments else None
-    snapshot["balances"] = dict(db.execute("SELECT date, amount_cents FROM balances ORDER BY date"))
     snapshot["statements"] = [
         dict(card=card, due=due, amount=amount)
         for card, due, amount in db.execute(
@@ -129,23 +114,76 @@ def planner_snapshot(db, *, profile=None):
     return snapshot
 
 
-def planner_inputs(imports, db=None, *, refresh=False):
-    if db is None:
-        with finance_db.session() as connection:
-            return planner_inputs(imports, connection)
+def _account_mappings(connection, migrate):
+    """Use the saved provider links, including multiple cards sharing one statement bill."""
+    if not migrate:
+        mappings = select(PlanAccount.provider, PlanAccount.last_four, Bill.name.label("card")).outerjoin(
+            StatementCard, StatementCard.account_id == PlanAccount.id
+        ).outerjoin(Bill, Bill.id == StatementCard.bill_id).where(
+            PlanAccount.provider.is_not(None), PlanAccount.last_four.is_not(None), PlanAccount.archived == 0
+        )
+        return connection.execute(mappings).mappings().all()
+
+    # The legacy JSON migration runs the initial intake before it imports the profile.
+    from settings import EXAMPLE_PATH, load_household
     profile = load_household()
-    snapshot = planner_snapshot(db, profile=profile)
-    balances = bank_balances(imports / "new-accounts", profile)
+    if profile == load_household(EXAMPLE_PATH):
+        return []
+    bills = profile["monthly"]["bills"]
+    return [dict(provider=a["provider"], last_four=a["lastFour"],
+                 card=bills[a["billIndex"]]["name"] if a.get("billIndex") is not None else None)
+            for a in profile["accounts"]]
+
+
+def bank_balances(folder, accounts):
+    balances = {}
+    endings = [account["last_four"] for account in accounts if account["provider"] == "scotia-bank"]
+    paths = [path for ending in endings for path in folder.glob(f"Ultimate_Package_{ending}_*.csv")]
+    for path in sorted(paths):
+        with path.open(encoding="utf-8-sig", newline="") as source:
+            # Newest first. The first row on a date is its closing balance.
+            for row in csv.DictReader(source):
+                date = dt.date.fromisoformat(row["Date"]).isoformat()
+                balances.setdefault(date, minor_units(row["Balance"]))
+    return dict(sorted(balances.items()))
+
+
+def statement_balance(text, accounts):
+    text = " ".join(text.split())
+    markers = {"scotia-visa": ("Scotia Momentum", "Visa Infinite"),
+               "bmo": ("BMO", "Mastercard"), "rogers": ("Rogers", "Mastercard")}
+    matches = {
+        account["card"] for account in accounts
+        if account["card"] is not None and account["provider"] in markers
+        and all(marker in text for marker in markers[account["provider"]])
+        and account["last_four"] in text
+    }
+    if len(matches) != 1:
+        return None
+    card = matches.pop()
+    due = re.search(r"payment due date\s*:?\s*([A-Za-z]{3,9})\.? (\d{1,2}),? (\d{4})", text, re.I)
+    amount = re.search(r"(?:new balance|statement balance)[^\d$-]{0,8}\$?([\d,]+\.\d{2})(?!\d)", text, re.I)
+    if not due or not amount or re.match(r"\s*(?:cr\b|-)", text[amount.end():], re.I):
+        return None
+    date = dt.datetime.strptime(f"{due[1][:3]} {due[2]} {due[3]}", "%b %d %Y").date()
+    return dict(card=card, due=date.isoformat(), amount=minor_units(amount[1]))
+
+
+def planner_inputs(imports, connection=None, *, refresh=False, migrate=False):
+    if connection is None:
+        with finance_db.transaction() as connection:
+            return planner_inputs(imports, connection)
+    db = connection.connection.driver_connection
+    accounts = _account_mappings(connection, migrate)
+    balances = bank_balances(imports / "new-accounts", accounts)
     if refresh:
         db.executemany("INSERT OR REPLACE INTO balances VALUES (?, ?)", balances.items())
-        balances = dict(db.execute("SELECT date, amount_cents FROM balances ORDER BY date"))
-    snapshot["balances"] = balances
     statements = []
     skipped = 0
     for path in (imports / "statements").glob("*.pdf"):
         try:
             from pypdf import PdfReader
-            statement = statement_balance(PdfReader(path).pages[0].extract_text(), profile=profile)
+            statement = statement_balance(PdfReader(path).pages[0].extract_text(), accounts)
         except Exception as error:
             print(f"Could not read {path.name}: {type(error).__name__}")
             statement = None
@@ -160,18 +198,7 @@ def planner_inputs(imports, db=None, *, refresh=False):
                 statements.append(statement)
         else:
             skipped += 1
-    if refresh:
-        return planner_snapshot(db, profile=profile)
-    snapshot["statements"] = statements
-    snapshot["skipped"] = skipped
+    snapshot = planner_snapshot(connection)
+    if not refresh:
+        snapshot.update(balances=balances, statements=statements, skipped=skipped)
     return snapshot
-
-
-if __name__ == "__main__":
-    snapshot = import_sheet(json.load(sys.stdin), dt.date.fromisoformat(sys.argv[1]))
-    with finance_db.session(write=True, snapshot=True) as db:
-        current = finance_db.read_monthly(db)
-        if current and current["asOf"] > snapshot["asOf"]:
-            raise ValueError("Monthly sheet is older than the saved snapshot")
-        finance_db.write_monthly(db, snapshot)
-    print(f"Imported {len(snapshot['history'])} months through {snapshot['asOf']}")

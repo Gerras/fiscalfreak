@@ -69,13 +69,13 @@ The portable backup contains a consistent SQLite copy, the active household prof
 | `.env.example` | Tracked template for machine defaults |
 | `.env` | Ignored local settings. Default `APP_HOST=127.0.0.1`, `APP_PORT=8765`, `DATA_DIR=./data` and `CURRENCY=CAD` |
 | `config/household.example.json` | Tracked, fictional account and bill mappings |
-| `config/household.local.json` | Ignored profile for your account identifiers, bill rules and optional Google Sheets IDs |
+| `config/household.local.json` | Optional local profile for legacy account mappings and bill defaults |
 | `data/finance.db` | Ledger, imported rows, coverage, account balances, statements, rules, payment confirmations, Monthly history and overrides, savings |
 | `data/imports/` | Original CSVs, converted CSVs, staged input and statement PDFs |
 | `data/config/` | Private legacy JSON inputs and exported edits |
 | `data/reports/` | Generated CSV and JSON exports for local inspection |
 
-For a new household, copy the example profile to the local filename and edit only the local copy. Leave both Sheets IDs empty to omit the link. The planner currently supports nine ordered bills. Preserve the order and stable account IDs once records exist. Billing defaults include which bills count by the 15th, in monthly history and in rollover. Review card mappings before importing. Settings are read when Python starts.
+Monthly reads the household's saved plan from SQLite. A household can have any number of bills, including none. Keep existing profiles for upgrades and provider-specific CSV conversion. Preserve bill order and stable account IDs once records exist. Review card mappings before importing. Settings are read when Python starts.
 
 Paths can be absolute or relative to the project. Process environment variables override `.env`. To store your data outside the repository set `DATA_DIR` and optionally `FINANCE_PROFILE` in `.env`. Keep custom private paths outside the checkout or add them to local Git exclusions. An explicitly configured profile must exist before normal use. A change of directory selects a different household. It does not move any records.
 
@@ -86,8 +86,8 @@ Before committing, review `git status --short` and `git diff --cached`. Run `pyt
 For intake and developer commands, activate the virtual environment or replace `python` with `.\.venv\Scripts\python.exe` on Windows or `./.venv/bin/python` on macOS and Linux.
 
 1. Keep originals. Place direct card or canonical exports in `data/imports/`, supported bank and card exports for conversion in `data/imports/new-accounts/`, and PDF statements in `data/imports/statements/`.
-2. For a linked Monthly sheet, refresh its read-only snapshot through the authorized intake workflow in [AGENTS.md](AGENTS.md). Google Sheets access is separate from the app. A restore retains the latest imported snapshot.
-3. Run `python -B convert_exports.py` for staged exports and `python -B analyze.py`. Reload the dashboard. Use **Save on PC** for changes in Monthly and Savings. A conflict means another tab has saved a newer revision.
+2. Run `python -B convert_exports.py` for staged exports and `python -B analyze.py`. Reload the dashboard to see the latest balances and statement amounts.
+3. Open **Monthly** and select a month. Check cash, the reserve, scheduled savings and amounts still due. A missing statement can leave the cash total incomplete. Use **Save on PC** for changes in Monthly and Savings. A conflict means another tab has saved a newer revision. Open a saved month from **Monthly history** to review its plan. Earlier imports retain their original totals.
 4. Open [Review](http://127.0.0.1:8765/#review) to check flagged transactions, coverage by account and excluded movements. You can download the review queue and full ledger as CSV files.
 
 React is the only dashboard. FastAPI reads all nine tabs and both CSV downloads directly from SQLite. The app works without a `data/reports/` directory. The old standalone HTML snapshot is retired. Any previously generated copies contain private data and will no longer update.

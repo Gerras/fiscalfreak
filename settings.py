@@ -59,23 +59,23 @@ def load_household(path=None):
     try:
         monthly = profile["monthly"]
         bills = monthly["bills"]
-        if len(bills) != 9 or len({bill["name"] for bill in bills}) != 9:
-            raise ValueError("Expected nine uniquely named bills")
+        # Older portable profiles may include retired connection and label fields.
+        # Ignore them in memory so an older copy of the example still compares equal.
+        profile.pop("googleSheets", None)
+        monthly.pop("cashLabel", None)
+        monthly.pop("reserveLabel", None)
+        if not isinstance(bills, list) or len({bill["name"] for bill in bills}) != len(bills):
+            raise ValueError("Expected uniquely named bills")
         for bill in bills:
-            if any(not bill[key].strip() for key in ("name", "sheetLabel")):
-                raise ValueError("Missing bill name or sheet label")
+            bill.pop("sheetLabel", None)
+            if not bill["name"].strip():
+                raise ValueError("Missing bill name")
             if any(type(bill[key]) is not bool for key in ("midmonth", "include", "carry")):
                 raise ValueError("Expected true or false for each bill setting")
             if "excludeFrom" in bill and not valid_month(bill["excludeFrom"]):
                 raise ValueError("Invalid exclusion month")
         if not valid_month(monthly["firstMonth"]):
             raise ValueError("Invalid first month")
-        if not monthly["cashLabel"].strip() or not monthly["reserveLabel"].strip():
-            raise ValueError("Missing cash or reserve label")
-        sheet = profile["googleSheets"]
-        document, tab = sheet["documentId"], sheet["monthlyTabId"]
-        if (document or tab) and not (re.fullmatch(r"[\w-]+", document) and re.fullmatch(r"[0-9]+", tab)):
-            raise ValueError("Expected both a spreadsheet ID and numeric tab ID")
         seen = set()
         identifiers = set()
         for account in profile["accounts"]:

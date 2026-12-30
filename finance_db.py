@@ -138,8 +138,10 @@ def write_rules(connection, name, rules):
 
 
 def write_monthly(db, snapshot):
-    if len(snapshot["remaining"]) != 9 or any(len(row) != 10 for row in snapshot["history"].values()):
-        raise ValueError("Unexpected Monthly sheet dimensions")
+    """Preserve legacy JSON and demo snapshots, including their separately recorded totals."""
+    count = len(snapshot["remaining"])
+    if any(len(row) != count + 1 for row in snapshot["history"].values()):
+        raise ValueError("Unexpected Monthly history dimensions")
     db.execute("INSERT OR REPLACE INTO monthly_snapshot VALUES (1, ?, ?, ?)",
                (snapshot["asOf"], snapshot["cash"], snapshot["reserve"]))
     db.execute("DELETE FROM monthly_remaining")
@@ -151,13 +153,14 @@ def write_monthly(db, snapshot):
 
 def read_monthly(db):
     row = db.execute("SELECT * FROM monthly_snapshot").fetchone()
-    if row is None:
-        return None
     history = {}
     for month, amount in db.execute("SELECT month, amount_cents FROM monthly_history ORDER BY month, bill"):
         history.setdefault(month, []).append(amount)
-    remaining = [row[0] for row in db.execute("SELECT amount_cents FROM monthly_remaining ORDER BY bill")]
-    return dict(asOf=row["as_of"], cash=row["cash_cents"], reserve=row["reserve_cents"],
+    remaining = [value for value, in db.execute("SELECT amount_cents FROM monthly_remaining ORDER BY bill")]
+    if row is None and not history and not remaining:
+        return None
+    return dict(asOf=row["as_of"] if row else "", cash=row["cash_cents"] if row else None,
+                reserve=row["reserve_cents"] if row else None,
                 remaining=remaining, history=history)
 
 
@@ -180,7 +183,7 @@ def read_savings(db):
     return dict(revision=row[0], plan=plan)
 
 
-def write_plan(db, month, revision, plan):
+def write_plan(db, month, revision, plan, *, bill_indices=None):
     from serve_dashboard import validate_plan, validate_savings
 
     if type(revision) is not int:
@@ -193,7 +196,7 @@ def write_plan(db, month, revision, plan):
                        ((group, index, row["name"], row["amount"])
                         for group, rows in plan.items() for index, row in enumerate(rows)))
     else:
-        validate_plan(plan)
+        validate_plan(plan, bill_indices=bill_indices)
         db.execute("INSERT OR REPLACE INTO monthly_plans VALUES (?, ?)", (month, revision))
         db.executemany("INSERT INTO monthly_overrides VALUES (?, ?, ?)",
                        ((month, field, value) for field, value in plan.items()))
@@ -207,7 +210,12 @@ def update_plan(month, revision, plan):
             query = select(MonthlyPlan.revision).where(MonthlyPlan.month == month)
         if (connection.scalar(query) or 0) != revision:
             return False
-        write_plan(connection.connection.driver_connection, month, revision + 1, plan)
+        db = connection.connection.driver_connection
+        indices = None
+        if month is not None:
+            from monthly import bill_indices
+            indices = bill_indices(connection)
+        write_plan(db, month, revision + 1, plan, bill_indices=indices)
         return True
 
 
@@ -445,7 +453,7 @@ def initialize(action):
             db = connection.connection.driver_connection
             if action == "migrate":
                 seed(connection)
-                analyze(db, migrate=True)
+                analyze(connection, migrate=True)
                 plan_records.initialize(connection, established=True, demo=False)
             else:
                 for name in RULE_TABLES:
@@ -511,13 +519,13 @@ def main():
         elif args.action in ("init", "seed-demo"):
             from analyze import analyze
             initialize(args.action)
-            with session() as db:
-                analyze(db, reports_only=True)
+            with transaction() as connection:
+                analyze(connection, reports_only=True)
             print(f"Initialized {DB}")
         elif args.action == "reports":
             from analyze import analyze
-            with session() as db:
-                analyze(db, reports_only=True)
+            with transaction() as connection:
+                analyze(connection, reports_only=True)
             print(f"Generated reports in {DATA_DIR / 'reports'}")
         elif args.action == "upgrade":
             print(f"Database schema version {upgrade()}")

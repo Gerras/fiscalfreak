@@ -41,6 +41,12 @@ def seed(connection):
     finance_db.write_rules(connection, "merchants", rules)
     finance_db.write_rules(connection, "recurring", recurring)
 
+    labels = ["Card A", "Rent", "Utilities", "Internet", "Phone", "Card B", "Card C",
+              "Insurance", "Transport"]
+    db.executemany("""
+        INSERT INTO bills(id, position, legacy_index, name, midmonth, included, carry)
+        VALUES (?, ?, ?, ?, ?, 1, 0)
+    """, ((name, i, i, name, i < 7) for i, name in enumerate(labels)))
     bills = [0, 120000, 0, 0, 0, 0, 0, 0, 0]
     finance_db.write_monthly(db, dict(
         asOf="2024-01-15", cash=250000, reserve=50000, remaining=bills,

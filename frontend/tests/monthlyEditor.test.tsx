@@ -3,24 +3,51 @@ import { HttpResponse, http } from "msw";
 import { expect, test, vi } from "vitest";
 import type { MonthlyData } from "../src/api/generated";
 import { Monthly } from "../src/pages/Monthly";
+import {
+  createImportedMonthlySnapshot,
+  createMonthlyData,
+  createMonthlyPlan,
+  createMonthlySnapshot,
+  createStatement,
+} from "./monthlyFixtures";
 import { enter, recordSave, save, undo } from "./planners";
 import { renderPage } from "./render";
 import { server } from "./server";
-import { snapshot } from "./snapshot";
 
 /** Anchor the editor to the fixture month without replacing user-event timers. */
-async function openMonth(data: MonthlyData = { snapshot: snapshot(), plans: {} }) {
+async function openMonth(overrides: Partial<MonthlyData> = {}) {
+  const data = createMonthlyData(overrides);
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 11, 14, 12));
   server.use(http.get("/api/monthly", () => HttpResponse.json(data)));
   const { user } = renderPage("/#monthly", <Monthly />);
-  await screen.findByLabelText("Chequing balance");
+  await screen.findByLabelText(data.snapshot?.spendingCash ? "Spending cash" : "Chequing balance");
   return user;
 }
 
 test("missing snapshots explain how to start a plan", async () => {
   renderPage("/#monthly", <Monthly />);
-  expect(await screen.findByRole("alert")).toHaveTextContent("Refresh the Monthly sheet");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Monthly plans are unavailable");
+});
+
+test("a saved plan without bills appears in history and retains its cash and reserve", async () => {
+  await openMonth({ snapshot: createMonthlySnapshot(), plans: { "2027-03": createMonthlyPlan() } });
+  expect(screen.getByLabelText("Plan month")).toHaveValue("2027-03");
+  expect(screen.getByText("No bills due this month.")).toBeVisible();
+  expect(screen.getAllByText("$2,500.00")).toHaveLength(2);
+  expect(screen.getByRole("button", { name: /Mar.*2027/ })).toBeVisible();
+  expect(screen.getByText("Saved on PC")).toBeVisible();
+});
+
+test("after saving a later month, the planner opens on the current month", async () => {
+  await openMonth({
+    snapshot: createMonthlySnapshot({ firstMonth: "2026-10", initialMonth: "2026-10" }),
+    plans: {
+      "2026-10": createMonthlyPlan(),
+      "2026-11": createMonthlyPlan({ revision: 1, plan: { cash: 50000 } }),
+    },
+  });
+  expect(screen.getByLabelText("Plan month")).toHaveValue("2026-12");
 });
 
 test("marking a bill paid affects remaining cash without changing the bank balance", async () => {
@@ -48,10 +75,10 @@ test("only changed fields are sent for the selected month", async () => {
   expect(undo()).toBeDisabled();
 });
 
-test("a single matching statement replaces its sheet value while other cards warn", async () => {
-  const source = snapshot();
-  source.statements.push({ card: "Card A", due: "2026-12-22", amount: 4025 });
-  await openMonth({ snapshot: source, plans: {} });
+test("a single matching statement replaces its imported value while other cards warn", async () => {
+  await openMonth({
+    snapshot: createImportedMonthlySnapshot({ statements: [createStatement({ amount: 4025 })] }),
+  });
   expect(screen.getByText(/Statement · due 2026-12-22/)).toBeVisible();
   expect(screen.getByText(/Missing or unclear card statements/)).toBeVisible();
   expect(screen.getByLabelText(/Card A Full month/)).toHaveValue(40.25);
