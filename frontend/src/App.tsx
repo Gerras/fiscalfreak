@@ -20,7 +20,7 @@ import { Review } from "./pages/Review";
 import { Savings } from "./pages/Savings";
 import { Spending, SpendingSummary, useSpending } from "./pages/Spending";
 import { spendingLink } from "./pages/urlFilters";
-import { Setup, SetupLink } from "./setup/Setup";
+import { HouseholdGate } from "./setup/Setup";
 import { money, monthLabel } from "./utils";
 
 const tabs = [
@@ -172,25 +172,9 @@ function DashboardView({ data }: { data: Dashboard }) {
   );
 }
 
-/** Route setup independently of the dashboard report and its tab selection. */
+/** Open the dashboard only after the household meets the setup requirements. */
 export function App() {
-  const [setup, setSetup] = useState(window.location.hash === "#setup");
-  const guard = useRef<(() => void) | null>(null);
-  useEffect(() => {
-    /** Check for unsaved setup edits before changing the active view. */
-    function update() {
-      const next = window.location.hash === "#setup";
-      if (!next && guard.current) {
-        window.history.replaceState(null, "", "#setup");
-        guard.current();
-        return;
-      }
-      setSetup(next);
-    }
-    window.addEventListener("hashchange", update);
-    return () => window.removeEventListener("hashchange", update);
-  }, []);
-  return setup ? <Setup guard={guard} fallback={<DashboardPage />} /> : <DashboardPage />;
+  return <HouseholdGate dashboard={<DashboardPage />} />;
 }
 
 /** Display the dashboard as soon as the initial report is available. */
@@ -199,16 +183,12 @@ function DashboardPage() {
   const unavailable = isPending ? (
     <p role="status">Loading dashboard…</p>
   ) : (
-    <Alert>
-      Dashboard unavailable. Check the local database and run setup if you recently updated
-      FiscalFreak.
-    </Alert>
+    <Alert>Dashboard unavailable. Check the local database and reload FiscalFreak.</Alert>
   );
   return (
     <main className="mx-auto max-w-[1400px] space-y-5 px-3 py-5 sm:px-7 sm:py-7 lg:px-10">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <Brand />
-        <SetupLink />
         {data && (
           <p className="flex items-center gap-2 text-xs text-muted sm:text-sm">
             <CalendarDays size={16} aria-hidden />

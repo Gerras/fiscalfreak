@@ -28,15 +28,6 @@ export class Wizard {
     this.continueButton = page.getByRole("button", { name: "Continue" });
   }
 
-  /** Follow the dashboard link so the browser has a previous history entry. */
-  async startFromOverview() {
-    await test.step("Open setup from Overview", async () => {
-      await this.page.goto("/");
-      await this.page.getByRole("link", { name: "Set up my household" }).click();
-      await this.startButton.click();
-    });
-  }
-
   /** Attempt browser Back and check that setup blocks the navigation with a warning. */
   async tryBrowserBack() {
     await test.step("Try browser Back with unsaved edits", async () => {
@@ -46,24 +37,32 @@ export class Wizard {
     });
   }
 
-  /** Request the Monthly route directly and wait for the guard to restore setup. */
+  /** Request the Monthly route directly and wait for the gate to restore setup. */
   async tryOpeningMonthly() {
-    await test.step("Try opening Monthly with unsaved edits", async () => {
+    await test.step("Try opening Monthly during setup", async () => {
       await this.page.evaluate(() => {
         window.location.hash = "monthly";
       });
       await expect(this.page).toHaveURL(/#setup$/);
+      await expect(this.page.getByRole("tab", { name: "Monthly" })).toHaveCount(0);
     });
   }
 
-  /** Open the welcome screen directly and start a new household. */
-  async startFromWelcome() {
+  /** Start a new household and optionally seed a previous dashboard history entry. */
+  async startFromWelcome({ withHistory = false } = {}) {
     await test.step("Start setup from the welcome screen", async () => {
-      await this.page.goto("/#setup");
+      await this.page.goto("/#monthly");
       await expect(
         this.page.getByRole("heading", { name: "Welcome to FiscalFreak" }),
       ).toBeVisible();
       await expect(this.pose).toHaveAttribute("src", setupPoses.welcome);
+      await expect(this.page).toHaveURL(/#setup$/);
+      if (withHistory) {
+        await this.page.evaluate(() => {
+          history.replaceState(null, "", "#overview");
+          history.pushState(null, "", "#setup");
+        });
+      }
       await this.startButton.click();
     });
   }
@@ -89,18 +88,23 @@ export class Wizard {
     });
   }
 
-  /** Wait for the saved draft on Overview before optionally reloading and reopening it. */
+  /** Resume from the saved welcome screen or reload a direct dashboard link. */
   async saveAndResume({ reload = false } = {}) {
     const title = reload ? "Save, reload and resume setup" : "Save and resume setup";
     await test.step(title, async () => {
       await this.page.getByRole("button", { name: "Save and exit" }).click();
-      await expect(this.page).toHaveURL(/#overview$/);
-      const resume = this.page.getByRole("link", { name: "Resume setup" });
+      const resume = this.page.getByRole("button", { name: "Resume setup" });
+      await expect(resume).toBeVisible();
+      await this.tryOpeningMonthly();
       await expect(resume).toBeVisible();
       if (reload) {
+        await this.page.evaluate(() => history.replaceState(null, "", "#monthly"));
         await this.page.reload();
+        await expect(this.page).toHaveURL(/#setup$/);
+      } else {
+        await resume.click();
       }
-      await resume.click();
+      await expect(this.page.getByRole("button", { name: "Save and exit" })).toBeVisible();
     });
   }
 

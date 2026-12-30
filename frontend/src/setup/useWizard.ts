@@ -21,6 +21,7 @@ export function useWizard(
   initial: OnboardingState,
   guard: RefObject<(() => void) | null>,
   onFinish: (plan: FinishedPlan) => void,
+  onExit: () => void,
 ) {
   const [saved, setSaved] = useState(() => ({
     ...initial,
@@ -151,7 +152,7 @@ export function useWizard(
         setIssue(undefined);
         if (exit) {
           guard.current = null;
-          window.location.hash = "overview";
+          onExit();
         } else if (next !== "finish") {
           setPage(next);
         }
