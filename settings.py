@@ -11,6 +11,9 @@ EXAMPLE_PATH = ROOT / "config" / "household.example.json"
 def machine_settings():
     if os.environ.get("FINANCE_SCHEMA_ONLY") == "1":
         return {"FINANCE_PROFILE": str(EXAMPLE_PATH)}
+    if os.environ.get("FINANCE_TEST_MODE") == "1":
+        # Test processes and their CLI children must never fall back to the local .env.
+        return {key: os.environ[key] for key in ("DATA_DIR", "FINANCE_PROFILE")}
     values = {}
     env_file = ROOT / ".env"
     if env_file.exists():

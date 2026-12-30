@@ -5,31 +5,35 @@ import json
 import re
 import sys
 from decimal import Decimal
-from pathlib import Path
 
 import finance_db
 from settings import load_household
 
-PROFILE = load_household()
-MONTHLY = PROFILE["monthly"]
-BILLS = [bill["name"] for bill in MONTHLY["bills"]]
-SHEET_LABELS = [bill["sheetLabel"] for bill in MONTHLY["bills"]]
-SHEET_LABELS.extend([MONTHLY["cashLabel"], MONTHLY["reserveLabel"]])
-SHEET_LABELS = [label.strip().lower() for label in SHEET_LABELS]
+
+def sheet_labels(profile):
+    """Return the expected sheet labels in the household's saved bill order."""
+    monthly = profile["monthly"]
+    labels = [bill["sheetLabel"] for bill in monthly["bills"]]
+    labels.extend([monthly["cashLabel"], monthly["reserveLabel"]])
+    return [label.strip().lower() for label in labels]
 
 
-def planner_defaults():
+def planner_defaults(profile=None):
     """Expose bill settings and the optional sheet link, omitting account identifiers."""
-    sheet = PROFILE["googleSheets"]
+    if profile is None:
+        profile = load_household()
+    sheet = profile["googleSheets"]
+    monthly = profile["monthly"]
     document, tab = sheet["documentId"], sheet["monthlyTabId"]
     url = f"https://docs.google.com/spreadsheets/d/{document}/edit?gid={tab}#gid={tab}" if document else None
-    cards = {account.get("billIndex") for account in PROFILE["accounts"]}
+    cards = {account.get("billIndex") for account in profile["accounts"]}
     defaults = [
         dict(card=i in cards, midmonth=bill["midmonth"], include=bill["include"],
              carry=bill["carry"], excludeFrom=bill.get("excludeFrom"))
-        for i, bill in enumerate(MONTHLY["bills"])
+        for i, bill in enumerate(monthly["bills"])
     ]
-    return dict(names=BILLS, billDefaults=defaults, firstMonth=MONTHLY["firstMonth"], sheetUrl=url)
+    names = [bill["name"] for bill in monthly["bills"]]
+    return dict(names=names, billDefaults=defaults, firstMonth=monthly["firstMonth"], sheetUrl=url)
 
 
 def minor_units(value):
@@ -38,9 +42,11 @@ def minor_units(value):
     return int(round(Decimal(str(value).replace(",", "").replace("$", "")) * 100))
 
 
-def import_sheet(rows, as_of):
+def import_sheet(rows, as_of, *, profile=None):
     """Read unformatted A1 through the last month in row 14, including serial dates."""
-    if [row[0].strip().lower() for row in rows[1:12]] != SHEET_LABELS:
+    if profile is None:
+        profile = load_household()
+    if [row[0].strip().lower() for row in rows[1:12]] != sheet_labels(profile):
         raise ValueError("Monthly sheet rows changed. Check the labels before refreshing.")
     history = {}
     for index, serial in enumerate(rows[0][3:], 3):
@@ -55,7 +61,7 @@ def import_sheet(rows, as_of):
     cash, reserve = current[9:]
     if cash is not None and reserve is not None:
         due = [amount or 0 for amount in remaining]
-        midmonth = sum(amount for amount, bill in zip(due, MONTHLY["bills"]) if bill["midmonth"])
+        midmonth = sum(amount for amount, bill in zip(due, profile["monthly"]["bills"]) if bill["midmonth"])
         if (cash - reserve - sum(due) != minor_units(rows[12][1])
                 or cash - reserve - midmonth != minor_units(rows[13][1])):
             raise ValueError("Monthly formulas changed. Check both cash calculations.")
@@ -63,9 +69,11 @@ def import_sheet(rows, as_of):
                 history=history)
 
 
-def bank_balances(folder):
+def bank_balances(folder, profile=None):
+    if profile is None:
+        profile = load_household()
     balances = {}
-    endings = [account["lastFour"] for account in PROFILE["accounts"] if account["provider"] == "scotia-bank"]
+    endings = [account["lastFour"] for account in profile["accounts"] if account["provider"] == "scotia-bank"]
     paths = [path for ending in endings for path in folder.glob(f"Ultimate_Package_{ending}_*.csv")]
     for path in sorted(paths):
         with path.open(encoding="utf-8-sig", newline="") as source:
@@ -76,19 +84,21 @@ def bank_balances(folder):
     return dict(sorted(balances.items()))
 
 
-def statement_balance(text):
+def statement_balance(text, *, profile=None):
+    if profile is None:
+        profile = load_household()
     text = " ".join(text.split())
     markers = {"scotia-visa": ("Scotia Momentum", "Visa Infinite"),
                "bmo": ("BMO", "Mastercard"), "rogers": ("Rogers", "Mastercard")}
     matches = {
-        account["billIndex"] for account in PROFILE["accounts"]
+        account["billIndex"] for account in profile["accounts"]
         if account.get("billIndex") is not None and account["provider"] in markers
         and all(marker in text for marker in markers[account["provider"]])
         and account["lastFour"] in text
     }
     if len(matches) != 1:
         return None
-    card = BILLS[matches.pop()]
+    card = profile["monthly"]["bills"][matches.pop()]["name"]
     due = re.search(r"payment due date\s*:?\s*([A-Za-z]{3,9})\.? (\d{1,2}),? (\d{4})", text, re.I)
     amount = re.search(r"(?:new balance|statement balance)[^\d$-]{0,8}\$?([\d,]+\.\d{2})(?!\d)", text, re.I)
     if not due or not amount or re.match(r"\s*(?:cr\b|-)", text[amount.end():], re.I):
@@ -97,12 +107,15 @@ def statement_balance(text):
     return dict(card=card, due=date.isoformat(), amount=minor_units(amount[1]))
 
 
-def planner_snapshot(db):
+def planner_snapshot(db, *, profile=None):
     """Use the last intake or a blank plan that can be edited before a sheet import."""
+    if profile is None:
+        profile = load_household()
     snapshot = finance_db.read_monthly(db)
     if snapshot is None:
-        snapshot = dict(asOf="", cash=None, reserve=None, remaining=[None] * len(BILLS), history={})
-    snapshot.update(planner_defaults())
+        snapshot = dict(asOf="", cash=None, reserve=None,
+                        remaining=[None] * len(profile["monthly"]["bills"]), history={})
+    snapshot.update(planner_defaults(profile))
     payments = db.execute("SELECT paid_through FROM monthly_payments").fetchone()
     snapshot["paidThrough"] = payments[0] if payments else None
     snapshot["balances"] = dict(db.execute("SELECT date, amount_cents FROM balances ORDER BY date"))
@@ -120,8 +133,9 @@ def planner_inputs(imports, db=None, *, refresh=False):
     if db is None:
         with finance_db.session() as connection:
             return planner_inputs(imports, connection)
-    snapshot = planner_snapshot(db)
-    balances = bank_balances(imports / "new-accounts")
+    profile = load_household()
+    snapshot = planner_snapshot(db, profile=profile)
+    balances = bank_balances(imports / "new-accounts", profile)
     if refresh:
         db.executemany("INSERT OR REPLACE INTO balances VALUES (?, ?)", balances.items())
         balances = dict(db.execute("SELECT date, amount_cents FROM balances ORDER BY date"))
@@ -131,7 +145,7 @@ def planner_inputs(imports, db=None, *, refresh=False):
     for path in (imports / "statements").glob("*.pdf"):
         try:
             from pypdf import PdfReader
-            statement = statement_balance(PdfReader(path).pages[0].extract_text())
+            statement = statement_balance(PdfReader(path).pages[0].extract_text(), profile=profile)
         except Exception as error:
             print(f"Could not read {path.name}: {type(error).__name__}")
             statement = None
@@ -147,7 +161,7 @@ def planner_inputs(imports, db=None, *, refresh=False):
         else:
             skipped += 1
     if refresh:
-        return planner_snapshot(db)
+        return planner_snapshot(db, profile=profile)
     snapshot["statements"] = statements
     snapshot["skipped"] = skipped
     return snapshot

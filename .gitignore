@@ -23,6 +23,7 @@ config/*
 *.pfx
 .cache/
 __pycache__/
+.pytest_cache/
 *.pyc
 *.db
 *.db-*
