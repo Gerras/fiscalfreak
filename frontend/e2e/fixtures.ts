@@ -19,12 +19,14 @@ type Mode = "seeded" | "empty";
 /** Keep the server alive for the callback and wait for its handles to close before cleanup. */
 export async function withServer(
   mode: Mode,
-  use: (origin: string, folder: string) => Promise<void>,
+  use: (origin: string, folder: string, stopped: Promise<number | null>) => Promise<void>,
 ) {
   const folder = await mkdtemp(join(tmpdir(), "fiscalfreak-e2e-"));
   try {
     const child = spawn(python, ["-I", "-B", "e2e/server.py", folder, mode], {
       stdio: ["pipe", "pipe", "inherit"],
+      // Let the launcher handle Ctrl+C and stop Python through its stdin pipe.
+      detached: true,
       windowsHide: true,
     });
     const lines = createInterface({ input: child.stdout });
@@ -43,7 +45,7 @@ export async function withServer(
       if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) {
         throw new Error("Invalid E2E server port");
       }
-      await use(`http://127.0.0.1:${port}`, folder);
+      await use(`http://127.0.0.1:${port}`, folder, closed);
     } finally {
       lines.close();
       child.stdin.destroy();
