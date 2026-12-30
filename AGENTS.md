@@ -8,6 +8,28 @@ Paths below assume the default `DATA_DIR=./data`. Honor settings in the local `.
 
 For a new installation use `python setup.py` (or `python3 setup.py` on macOS and Linux). The setup, start, backup and restore commands select the project environment automatically. Keep the household profile at `config/household.local.json` or the path selected by `FINANCE_PROFILE`. The tracked example is fictional. Preserve existing account IDs and the order of bills. For a transfer between machines use the encrypted backup and restore scripts documented in README.md.
 
+## Backend tests
+
+Use the project virtual environment. Install test dependencies with
+`python -B -m pip install -r requirements-dev.txt` and run `python -B -m pytest` from the root.
+Use native pytest functions under `tests/`. Never load personal files, access a bank or start a
+live dashboard. The collection hook selects a fictional profile before test imports.
+
+- Name the behavior and expected result. Use plain assertions, `pytest.raises` and
+  `pytest.mark.parametrize` with descriptive IDs for independent cases. Keep dates, amounts and
+  expected results visible. Use fresh, fictional records from small functions for repeated inputs.
+- Call calculations directly. Test services with `household_db` and check persisted state in a
+  new transaction. Use `migrated_db` for a schema without seed data or a reports directory.
+  Use `household_dir` for initialization and `tmp_path` for other files. Use `monkeypatch` to
+  isolate external effects. Keep real subprocess tests for CLI behavior and mark slow scenarios
+  with `pytest.mark.slow`.
+- Use `pytest.mark.api` and `pytest.mark.anyio` on async API tests. Request `client` or
+  `migrated_client` from `tests/conftest.py`. Exercise FastAPI through HTTPX, verify exact status
+  codes and response bodies, and read back saved state after writes, conflicts and rejections.
+  Keep simultaneous writes concurrent and check the winning revision.
+- Run focused cases during edits. Run the full suite before submitting. Keep OpenAPI checks
+  independent of a prior frontend build or generated file.
+
 ## Frontend quality
 
 Work in `frontend/` with npm and the committed lockfile. Use Biome for formatting, import organization and linting. Run `npm run lint:fix` for safe fixes, `npm run format` to format and `npm run check` before opening a PR. Keep generated API code untouched. Regenerate it from the Python schema with `npm run api:generate`.
@@ -84,7 +106,7 @@ From `frontend/`, run `npm run test:e2e -- e2e/setup.spec.ts --repeat-each=2` to
 Read the ignored file `AGENTS.local.md` when present for household-specific intake notes. During each intake refresh the Monthly planner from the user's Google Sheet using the Google Sheets connector. Resolve the local profile from `settings.py` and read its `googleSheets.documentId` and `monthlyTabId` without disclosing them. Skip the refresh if no sheet is configured. When configured, read metadata, then read the matching Monthly tab, rows 1–14 from A through the last month header, as UNFORMATTED_VALUE. Pass the JSON values array on stdin to `python -B monthly.py YYYY-MM-DD` using the local date represented by column B. Check that B represents this month before advancing the date. If the sheet is stale or unavailable, retain the last snapshot and report its age. Keep the sheet read-only and preserve local overrides in SQLite. Run `python -B convert_exports.py` for staged bank and card CSVs before analysis. Check statement balances and due dates from `data/imports/statements/` against Monthly. Identify missing or unrecognized PDFs and use sheet amounts as fallback. Keep card spending and payments separate from statement balances.
 
 1. Put new exports in `data/imports/`. Preserve the original files. Re-running all inputs is intentional; the analyzer merges overlapping exports.
-2. Run `python analyze.py` (or `python3 analyze.py`). Check the local React dashboard or `/api/dashboard` and inspect `data/reports/review.csv` and `data/reports/ledger.csv`. Run `python -m unittest discover -s tests`.
+2. Run `python analyze.py` (or `python3 analyze.py`). Check the local React dashboard or `/api/dashboard` and inspect `data/reports/review.csv` and `data/reports/ledger.csv`. Run `python -B -m pytest`.
 3. For new merchant classifications ask the user on meaningful uncertainty, then update the merchant rules (ordered regex rules, first match wins). Re-run. Do not alter raw records. For account-specific or one-time exceptions put date/account/amount constraints on a rule before any broader rule.
 4. Maintain the recurring register separately from historical categorization. Track active monthly and annual items, expected renewal, billing date, changed prices, cancelled items with final payment and unclear charges. Forecasts must not override actual ledger charges. Keep a record of user-confirmed status changes. Check the statement closing date for each card. CSV transaction dates can differ from posting dates.
 5. To compare particular ranges, run e.g. `python analyze.py --start 2027-03-18 --end 2027-04-17`. Calendar month is default; use `--cycle-day 17` for an estimated cycle ending on the 26th (transaction dates, not exact bank statement posting). Review coverage warnings before comparing months.

@@ -14,16 +14,25 @@ import type { useUrlFilters } from "./useUrlFilters";
 /** The active period and its public URL filters. */
 export type SpendingReportProps = {
   period: Dashboard["periods"][string];
-  summary: Summary;
+  month: string;
+  summary?: Summary;
   days: SpendingState["days"];
 } & ReturnType<typeof useUrlFilters>;
 
 /** Keep account, merchant and search filters local while querying matching rows and choices. */
-export function useSpendingReport({ period, summary, params, change, days }: SpendingReportProps) {
+export function useSpendingReport({
+  month,
+  period,
+  summary,
+  params,
+  change,
+  days,
+}: SpendingReportProps) {
   const [privateFilters, setPrivateFilters] = useState({ merchant: "", account: "", search: "" });
   const day = params?.get("day") ?? "";
   const category = params?.get("category") ?? "";
-  const validDay = days.some((point) => point.key === day && !point.empty);
+  // A bookmarked day can be in range before its transaction count is known.
+  const validDay = days.some((point) => point.key === day && (!summary || !point.empty));
   const validCategory = Object.hasOwn(period.categories, category);
   useEffect(() => {
     if ((day && !validDay) || (category && !validCategory)) {
@@ -48,7 +57,7 @@ export function useSpendingReport({ period, summary, params, change, days }: Spe
     return () => window.clearTimeout(timeout);
   }, [filters.search]);
   const searching = filters.search !== search;
-  const selection = { period: summary.period, ...filters, search };
+  const selection = { period: month, ...filters, search };
   const narrowed = Object.values(filters).some(Boolean);
   const breakdown = useQuery({
     ...getSpendingSummaryOptions({ query: selection }),
@@ -57,7 +66,7 @@ export function useSpendingReport({ period, summary, params, change, days }: Spe
   });
   const updatingChoices =
     narrowed && (searching || breakdown.isPlaceholderData || breakdown.isPending);
-  const choices = narrowed ? (breakdown.data ?? summary) : summary;
+  const choices = (narrowed ? breakdown.data : undefined) ?? summary ?? period;
   const { state, query } = useServerTable("transactions", transactionColumns);
   const transactionQuery = { ...selection, ...query };
   const result = useQuery({
@@ -74,7 +83,7 @@ export function useSpendingReport({ period, summary, params, change, days }: Spe
   useEffect(() => {
     if (queuedDay && !updatingChoices) {
       const { day, category, merchant } = selectDay(
-        choices.day_matches[queuedDay],
+        breakdown.data?.day_matches[queuedDay],
         filters,
         queuedDay,
       );
@@ -82,7 +91,7 @@ export function useSpendingReport({ period, summary, params, change, days }: Spe
       setPrivateFilters((current) => ({ ...current, merchant }));
       setQueuedDay("");
     }
-  }, [queuedDay, updatingChoices, choices, filters, change]);
+  }, [queuedDay, updatingChoices, breakdown.data, filters, change]);
 
   /** Restart pagination and queue day selections until the latest matches arrive. */
   function filter(key: keyof TransactionFilter, value: string) {

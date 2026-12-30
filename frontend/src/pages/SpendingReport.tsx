@@ -26,20 +26,25 @@ export function SpendingReport(props: SpendingReportProps) {
     result,
   } = useSpendingReport(props);
   const { categories, merchants } = choices;
+  const chartSpace = <div className="h-48 sm:h-56" aria-hidden />;
   return (
     <>
       <Card
         title="Daily net spending"
         actions={<span className="text-sm text-muted">Select a day to filter transactions</span>}
       >
-        <Suspense fallback={<div className="h-56" />}>
-          <AmountBarChart
-            points={days}
-            label={(key) => key}
-            tick={(key) => String(Number(key.slice(-2)))}
-            selected={filters.day}
-            select={(key) => filter("day", key === filters.day ? "" : key)}
-          />
+        <Suspense fallback={chartSpace}>
+          {summary ? (
+            <AmountBarChart
+              points={days}
+              label={(key) => key}
+              tick={(key) => String(Number(key.slice(-2)))}
+              selected={filters.day}
+              select={(key) => filter("day", key === filters.day ? "" : key)}
+            />
+          ) : (
+            chartSpace
+          )}
         </Suspense>
       </Card>
       {narrowed && breakdown.isError && (
@@ -77,7 +82,8 @@ export function SpendingReport(props: SpendingReportProps) {
           <span role="status" className="text-sm text-muted">
             {pending
               ? "Updating…"
-              : page && (
+              : page &&
+                summary && (
                   <>
                     {page.total_count} of {summary.transaction_count} transactions · Net{" "}
                     <strong className="text-ink">{money(page.filtered_net_cents)}</strong>
@@ -87,8 +93,8 @@ export function SpendingReport(props: SpendingReportProps) {
         }
       >
         <TransactionFilters
-          accounts={summary.accounts}
-          days={Object.keys(summary.daily)}
+          accounts={summary?.accounts ?? []}
+          days={Object.keys(summary?.daily ?? {})}
           categories={Object.keys(categories)}
           merchants={Object.keys(merchants)}
           filters={filters}
@@ -96,21 +102,24 @@ export function SpendingReport(props: SpendingReportProps) {
           clear={clear}
         />
         <ActiveFilters filters={filters} change={filter} />
-        {result.isError ? (
+        {result.isError && (
           <Alert>
-            Unable to load transactions.{" "}
+            {page
+              ? "Unable to refresh transactions. Showing the last available results."
+              : "Unable to load transactions."}{" "}
             <button type="button" className="underline" onClick={() => result.refetch()}>
               Retry
             </button>
           </Alert>
-        ) : (
+        )}
+        {(!result.isError || page) && (
           <TransactionTable
             page={page}
             state={state}
             pending={pending}
             query={transactionQuery}
             empty={
-              summary.transaction_count
+              narrowed || summary?.transaction_count
                 ? "No matching transactions. Clear filters to see all transactions."
                 : "No spending this period."
             }
