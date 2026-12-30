@@ -14,12 +14,13 @@ from monthly import planner_snapshot
 from .finish import finish_plan, review_plan
 from .local_docs import install_docs
 from .onboarding import read_onboarding, save_draft
+from .settings_plan import read_settings, save_settings
 from .table_queries import review_page, spending_summary, transaction_page
 from .schemas import (
     ApiError, Dashboard, DraftUpdate, MonthlyData, MonthlyPlan, MonthlyUpdate, OnboardingState,
     FinishedPlan, FinishRequest, OnboardingReview, ReviewIssue, Revision, SavingsData,
     ReviewPage, ReviewQuery, SpendingFilters, SpendingReport, SpendingSummary, SpendingTransaction,
-    TransactionPage, TransactionQuery,
+    SettingsPlan, SettingsUpdate, TransactionPage, TransactionQuery,
 )
 
 DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
@@ -104,6 +105,18 @@ def onboarding_review(revision: int = Query(ge=1)) -> OnboardingReview | ReviewI
 def finish_onboarding(update: FinishRequest) -> FinishedPlan:
     with finance_db.transaction(write=True) as connection:
         return finish_plan(connection, update)
+
+
+@app.get("/api/settings/plan", operation_id="getSettingsPlan", responses=WRITE_ERRORS)
+def settings_plan() -> SettingsPlan:
+    with finance_db.transaction() as connection:
+        return read_settings(connection)
+
+
+@app.put("/api/settings/plan", operation_id="saveSettingsPlan", responses=WRITE_ERRORS)
+def update_settings_plan(update: SettingsUpdate) -> SettingsPlan:
+    with finance_db.transaction(write=True) as connection:
+        return save_settings(connection, update)
 
 
 @app.get("/api/dashboard", operation_id="getDashboard", responses=READ_ERRORS)

@@ -57,7 +57,9 @@ def bill_indices(connection):
 
 def _cash_balances(connection):
     """Combine the latest known amounts for selected spending accounts on each balance date."""
-    spending = set(connection.scalars(select(PlanAccount.id).where(PlanAccount.spending == 1)))
+    spending = set(connection.scalars(select(PlanAccount.id).where(
+        PlanAccount.spending == 1, PlanAccount.archived == 0
+    )))
     if not spending:
         db = connection.connection.driver_connection
         return False, dict(db.execute("SELECT date, amount_cents FROM balances ORDER BY date"))

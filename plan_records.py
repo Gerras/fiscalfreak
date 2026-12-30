@@ -39,6 +39,9 @@ def service_ids(connection):
 
 def sync_services(connection, ids):
     """Archive removed services and retain commitments only for explicit, active IDs."""
+    connection.execute(update(Household).where(Household.state == "established").values(
+        plan_revision=Household.plan_revision + 1,
+    ))
     active = dict(connection.execute(
         select(Service.id, Service.commitment_id).where(Service.legacy_position.is_not(None))
     ).all())

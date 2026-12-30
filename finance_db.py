@@ -82,7 +82,7 @@ def read_rules(db, name):
     return result
 
 
-def write_rules(connection, name, rules):
+def write_rules(connection, name, rules, *, sync_services=True):
     from analyze import recurring_forecast, watched_merchants
 
     db = connection.connection.driver_connection
@@ -132,7 +132,8 @@ def write_rules(connection, name, rules):
     if name == "recurring":
         recurring_forecast(rules, dt.date.today())
         watched_merchants(rules)
-        plan_records.sync_services(connection, ids)
+        if sync_services:
+            plan_records.sync_services(connection, ids)
     db.execute("""INSERT INTO rule_revisions VALUES (?, 1)
                   ON CONFLICT(name) DO UPDATE SET revision = revision + 1""", (name,))
 
@@ -216,6 +217,8 @@ def update_plan(month, revision, plan):
             from monthly import bill_indices
             indices = bill_indices(connection)
         write_plan(db, month, revision + 1, plan, bill_indices=indices)
+        if month is not None:
+            db.execute("UPDATE household SET plan_revision = plan_revision + 1 WHERE state = 'established'")
         return True
 
 
