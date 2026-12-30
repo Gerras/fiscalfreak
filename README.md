@@ -161,7 +161,35 @@ For frontend tests, start with a feature or the dashboard in `frontend/tests/`. 
 
 For browser tests, install Playwright's Chromium once from `frontend/` with `npx playwright install chromium`. Repeat after Playwright upgrades. Each test launches an isolated browser context and its own local FastAPI server on a temporary port. It uses the example profile and a disposable SQLite database with fictional data. No running dashboard or bank exports are required. Failure traces and screenshots stay under the ignored `frontend/test-results/` directory.
 
-After setup, use the project environment to run `python -B -m unittest discover -s tests` in the project root. Restart Python after backend changes. Refresh the page after frontend builds. Routine intake needs no frontend build.
+Restart Python after backend changes. Refresh the page after frontend builds. Routine intake needs no frontend build.
+
+### Backend tests
+
+From the project root with the project virtual environment active, install the development
+dependencies once and run pytest. Tests use fictional data. They work without running setup,
+starting the dashboard, building the frontend or generating `openapi.json`.
+
+```sh
+python -B -m pip install -r requirements-dev.txt
+python -B -m pytest
+```
+
+| Command | Scope |
+| --- | --- |
+| `python -B -m pytest --collect-only -q` | List cases without running them |
+| `python -B -m pytest -m api` | FastAPI requests in process |
+| `python -B -m pytest -m "not slow"` | Quick checks during development |
+| `python -B -m pytest -k "two_tabs or savings_conflict"` | Simultaneous saves |
+| `python -B -m pytest "tests/test_analyze.py::test_cycle_boundary[new-year-cycle]"` | One date boundary |
+| `python -B -m pytest --lf` | Rerun the last failures |
+| `python -B -m pytest --durations=5` | Full suite including slow tests, with timings |
+
+Start with the smallest test that can detect the failure. See [cycle boundaries](tests/test_analyze.py)
+for named cases, [recurring rules](tests/test_recurring_rules.py) for transaction rollback, and
+[onboarding](tests/test_onboarding.py) for HTTP requests and concurrent saves.
+[Shared fixtures](tests/conftest.py) give each database test its own SQLite file and use HTTPX
+to call the application directly. See [the backend testing guidelines](AGENTS.md#backend-tests)
+for fixture selection and conventions.
 
 For database changes, update `database/models.py` and run `python -B -m database.migrations "describe the change"` to generate a revision in `migrations/versions/`. Review the generated operations, including constraints and any data changes. Keep existing revisions intact. Run `python -B -m database.migrations` to compare the upgraded schema with the models. Both commands use a temporary SQLite database.
 
