@@ -20,6 +20,7 @@ def submission():
                    closingDay="", dueDay="")
     return dict(revision=0, page="accounts", draft=dict(
         income=dict(answer="", rows=[]), bills=dict(answer="", rows=[]), services=dict(answer="", rows=[]),
+        savings=dict(answer="", existing="", reserve="", rows=[]),
         household=dict(name=" Maple ", firstMonth="2027-03", cycleDay=""),
         accounts=[account, dict(account, id="bank-2", balance="0", spending=False)],
     ))
@@ -116,7 +117,7 @@ async def test_two_tabs_cannot_save_same_revision(client):
 @pytest.mark.parametrize("changes", [
     pytest.param({"revision": True}, id="boolean-revision"),
     pytest.param({"revision": -1}, id="negative-revision"),
-    pytest.param({"page": "finish"}, id="unknown-page"),
+    pytest.param({"page": "invalid"}, id="unknown-page"),
     pytest.param({"passphrase": "private"}, id="extra-passphrase"),
 ])
 async def test_invalid_submission_is_rejected_without_echoing_values(client, changes):
@@ -188,7 +189,7 @@ async def test_failed_initial_insert_rolls_back_marker_and_can_retry(client):
 
 async def test_missing_draft_fails_closed(client):
     with finance_db.session(write=True) as db:
-        db.execute("INSERT INTO household VALUES (1, 'draft', NULL, NULL)")
+        db.execute("INSERT INTO household (id, state) VALUES (1, 'draft')")
     assert (await client.get(STATE)).status_code == 503
     assert (await client.put(SAVE, json=submission())).status_code == 503
 
@@ -234,7 +235,6 @@ async def test_upgrade_preserves_established_household(household_dir, monkeypatc
         await assert_state(client, "established")
         assert (await client.put(SAVE, json=submission())).status_code == 409
     with finance_db.session() as db:
-        assert tuple(db.execute("SELECT * FROM household").fetchone()) == (
-            1, "established", "2027-03", 123,
-        )
+        row = db.execute("SELECT id, state, first_month, reserve_cents FROM household").fetchone()
+        assert tuple(row) == (1, "established", "2027-03", 123)
         assert db.execute("SELECT 1 FROM onboarding_draft").fetchone() is None

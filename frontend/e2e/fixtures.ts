@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { test as base } from "@playwright/test";
+import { type BrowserContext, test as base } from "@playwright/test";
 
 const python = resolve(
   process.platform === "win32" ? "../.venv/Scripts/python.exe" : "../.venv/bin/python",
@@ -59,6 +59,16 @@ export async function withServer(
   }
 }
 
+/** Apply the same network boundary to the test page and any fresh contexts. */
+export async function restrictToServer(context: BrowserContext, serverOrigin: string) {
+  await context.route("**/*", (route) => {
+    if (new URL(route.request().url()).origin !== serverOrigin) {
+      return route.abort();
+    }
+    return route.continue();
+  });
+}
+
 /** Run a fresh private application server per test and never reuse a running dashboard. */
 export const test = base.extend<{ mode: Mode; serverOrigin: string }>({
   mode: ["seeded", { option: true }],
@@ -75,12 +85,7 @@ export const test = base.extend<{ mode: Mode; serverOrigin: string }>({
     await use(serverOrigin);
   },
   context: async ({ context, serverOrigin }, use) => {
-    await context.route("**/*", (route) => {
-      if (new URL(route.request().url()).origin !== serverOrigin) {
-        return route.abort();
-      }
-      return route.continue();
-    });
+    await restrictToServer(context, serverOrigin);
     await use(context);
   },
 });

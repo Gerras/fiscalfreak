@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import finance_db
 from monthly import planner_inputs
+from plan_calculations import prorate_cents
 
 from settings import DATA_DIR
 D = dt.date.fromisoformat
@@ -242,12 +243,14 @@ def summary(rows,coverage,args,rec):
     for item in out:
         name=item['name']
         item['actual_by_period']={key:d['merchants'][name] for key,d in data.items() if name in d['merchants']}
-    quarterly = sum(cents(item['amount']) for item in out
-                    if item['forecast_active'] and item['frequency'] == 'quarterly')
+    quarterly = [cents(item['amount']) for item in out
+                 if item['forecast_active'] and item['frequency'] == 'quarterly']
+    yearly = [cents(item['amount']) for item in out
+              if item['forecast_active'] and item['frequency'] == 'annual']
     forecast = dict(
-        as_of=as_of.isoformat(), monthly=monthly, quarterly=quarterly, annual=annual,
-        annual_monthly_equivalent=round(annual / 12),
-        quarterly_monthly_equivalent=round(quarterly / 3),
+        as_of=as_of.isoformat(), monthly=monthly, quarterly=sum(quarterly), annual=annual,
+        annual_monthly_equivalent=sum(prorate_cents(amount, 12) for amount in yearly),
+        quarterly_monthly_equivalent=sum(prorate_cents(amount, 3) for amount in quarterly),
         ending_monthly=ending, monthly_after_ending=monthly-ending, items=out
     )
     forecast['monthly_equivalent'] = (

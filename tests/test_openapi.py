@@ -18,6 +18,7 @@ async def test_openapi_exposes_stable_operations_and_conflict_responses(open_cli
     paths = schema["paths"]
     for path, operation_id in [
         ("/api/onboarding", "getOnboarding"),
+        ("/api/onboarding/review", "getOnboardingReview"),
         ("/api/dashboard", "getDashboard"),
         ("/api/spending", "getSpending"),
         ("/api/spending/transactions", "getTransactions"),
@@ -29,6 +30,7 @@ async def test_openapi_exposes_stable_operations_and_conflict_responses(open_cli
         assert paths[path]["get"]["operationId"] == operation_id
     for path, operation_id in [
         ("/api/onboarding/draft", "saveOnboardingDraft"),
+        ("/api/onboarding/finish", "finishOnboarding"),
         ("/api/savings", "saveSavings"),
         ("/api/monthly", "saveMonthly"),
     ]:

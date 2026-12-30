@@ -2,14 +2,14 @@ import type { HouseholdDraft } from "../api/generated";
 import { withFieldGroup } from "../forms/form";
 
 /** Match the reporting cycle to days present in every month. */
-function cycleDay({ value }: { value: string }) {
+export function cycleDay({ value }: { value: string }) {
   if (value && !/^(?:0?[1-9]|1\d|2[0-8])$/.test(value)) {
     return "Enter a day from 1 to 28 or leave this blank for calendar months.";
   }
 }
 
 /** Validate the complete month while keeping partial text available to save. */
-function planningMonth({ value }: { value: string }) {
+export function planningMonth({ value }: { value: string }) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value) || value.startsWith("0000-")) {
     return "Enter the first planning month as YYYY-MM.";
   }
