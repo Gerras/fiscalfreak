@@ -1,5 +1,6 @@
 import type { IncomeDraft } from "../api/generated";
 import { requiredDate } from "../forms/drafts";
+import { describeDays, paymentDays } from "../forms/schedule";
 import { monthLabel } from "../utils";
 import { payDayError } from "./planValues";
 
@@ -47,50 +48,18 @@ export function WeekdayOptions({ month, value }: { month: string; value: string 
   );
 }
 
-/** Mirror pay_dates for the planning month, including dates before the chosen payday. */
-function depositDays({ frequency, day, secondDay, payday }: IncomeDraft, first: Date) {
-  const end = new Date(first);
-  end.setUTCMonth(first.getUTCMonth() + 1, 0);
-  const last = end.getUTCDate();
-  if (frequency === "monthly" || frequency === "twice-monthly") {
-    const days = frequency === "monthly" ? [day] : [day, secondDay];
-    if (
-      days.some((value) => payDayError({ value })) ||
-      (days.length === 2 && Number(day) === Number(secondDay))
-    ) {
-      return [];
-    }
-    return days.map((value) => Math.min(Number(value), last)).sort((a, b) => a - b);
-  }
-  if ((frequency !== "weekly" && frequency !== "biweekly") || requiredDate({ value: payday })) {
-    return [];
-  }
-  const interval = frequency === "weekly" ? 7 : 14;
-  const offset = (Date.parse(payday) - first.getTime()) / 86_400_000;
-  const start = 1 + (((offset % interval) + interval) % interval);
-  const days = [];
-  for (let date = start; date <= last; date += interval) {
-    days.push(date);
-  }
-  return days;
-}
-
-const weekday = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
-
 /** Show which dates the chosen schedule produces before the user leaves Income. */
 export function PayPreview({ source, month }: { source: IncomeDraft; month: string }) {
-  const first = new Date(`${month}-01`);
-  const days = depositDays(source, first);
+  const days = paymentDays(month, { ...source, due: source.payday });
   if (days.length === 0) {
     return null;
   }
-  const labels = days.map((day) => `${weekday.format(first.setUTCDate(day))} ${day}`);
   return (
     <p
       aria-live="polite"
       className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-brand sm:col-span-2"
     >
-      <strong>Paydays in {monthLabel(month)}</strong> · {labels.join(", ")}
+      <strong>Paydays in {monthLabel(month)}</strong> · {describeDays(month, days)}
     </p>
   );
 }

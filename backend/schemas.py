@@ -154,7 +154,20 @@ class Statement(Model):
     amount: int
 
 
+RepeatedFrequency = Literal["weekly", "biweekly", "twice-monthly"]
+
+
+class BillSchedule(Model):
+    frequency: RepeatedFrequency
+    start: str
+    amount: int
+    due: str
+    day: str
+    secondDay: str
+
+
 class BillDefaults(Model):
+    schedule: BillSchedule | None = Field(None, exclude_if=lambda value: value is None)
     index: int
     spending: bool
     card: bool
@@ -283,6 +296,9 @@ class CostDraft(PlanRowDraft):
 
 
 class BillDraft(CostDraft):
+    frequency: Literal["", "monthly", "quarterly", "annual"] | RepeatedFrequency
+    day: str = Field("", max_length=8, exclude_if=lambda value: not value)
+    secondDay: str = Field("", max_length=8, exclude_if=lambda value: not value)
     fundingId: str = Field(max_length=64)
     cardIds: list[str] = Field(max_length=100)
     awaitingStatement: bool
@@ -427,6 +443,7 @@ class ReviewCost(Model):
 
 
 class ReviewObligation(Model):
+    payment_number: int = Field(1, exclude_if=lambda value: value == 1)
     id: str
     kind: Literal["bill", "statement", "contribution"]
     account_id: str

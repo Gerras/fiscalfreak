@@ -1,13 +1,14 @@
-import type { AccountDraft, BillDraft } from "../api/generated";
+import type { AccountDraft, BillDraft, ServiceDraft } from "../api/generated";
 import { requiredDate, rowValidators } from "../forms/drafts";
 import { withFieldGroup } from "../forms/form";
+import { repeats } from "../forms/schedule";
 import { PaymentStatus } from "./PaymentStatus";
-import { dueError, planAmount, remainingError } from "./planDraft";
-import { billingRange, dueWindow } from "./planValues";
+import { billingRange, dueError, dueWindow, planAmount, remainingError } from "./planValues";
+import { RepeatedBill } from "./RepeatedBill";
 
 export const emptyCost = {
   amount: "",
-  frequency: "" as BillDraft["frequency"],
+  frequency: "" as ServiceDraft["frequency"],
   estimated: false,
   due: "",
   remaining: "",
@@ -40,9 +41,15 @@ export function AccountOptions({
 
 /** Share a cost schedule between a bill and a standalone service. */
 export const CostFields = withFieldGroup({
-  defaultValues: emptyCost,
-  props: { firstMonth: "", statement: false, awaiting: false, card: false },
-  render: ({ group, firstMonth, statement, awaiting, card }) => (
+  defaultValues: emptyCost as Pick<BillDraft, keyof typeof emptyCost | "day" | "secondDay">,
+  props: {
+    bill: undefined as BillDraft | undefined,
+    firstMonth: "",
+    statement: false,
+    awaiting: false,
+    card: false,
+  },
+  render: ({ group, bill, firstMonth, statement, awaiting, card }) => (
     <>
       {!statement && (
         <group.AppField
@@ -50,6 +57,10 @@ export const CostFields = withFieldGroup({
           validators={rowValidators(({ value }) => (value ? undefined : "Choose a frequency."))}
           listeners={{
             onChange: () => {
+              if (bill) {
+                group.setFieldValue("day", "");
+                group.setFieldValue("secondDay", "");
+              }
               group.setFieldValue("due", "");
               group.setFieldValue("remaining", "");
             },
@@ -58,6 +69,13 @@ export const CostFields = withFieldGroup({
           {(field) => (
             <field.SelectField label="Frequency">
               <option value="">Choose a frequency</option>
+              {bill && (
+                <>
+                  <option value="weekly">Weekly</option>
+                  <option value="biweekly">Every two weeks</option>
+                  <option value="twice-monthly">Twice monthly</option>
+                </>
+              )}
               <option value="monthly">Monthly</option>
               <option value="quarterly">Quarterly</option>
               <option value="annual">Annual</option>
@@ -65,84 +83,102 @@ export const CostFields = withFieldGroup({
           )}
         </group.AppField>
       )}
-      {!awaiting && (
-        <group.AppField name="amount" validators={rowValidators(planAmount)}>
-          {(field) => <field.CadField label="Full amount" />}
-        </group.AppField>
-      )}
-      {!card && (
+      {bill && !statement && repeats(bill.frequency) ? (
+        <RepeatedBill
+          key={`${bill.frequency}-${firstMonth}`}
+          form={group}
+          fields={{
+            amount: "amount",
+            day: "day",
+            secondDay: "secondDay",
+            due: "due",
+            remaining: "remaining",
+          }}
+          month={firstMonth}
+          bill={bill}
+        />
+      ) : (
         <>
-          <group.AppField
-            name="due"
-            validators={{
-              ...rowValidators(({ value }) =>
-                awaiting && !value
-                  ? undefined
-                  : dueError(value, group.getFieldValue("frequency"), firstMonth),
-              ),
-              onChangeListenTo: ["frequency"],
-            }}
-            listeners={{
-              onChange: ({ value }) => {
-                if (!requiredDate({ value }) && !value.startsWith(firstMonth)) {
-                  group.setFieldValue("remaining", "");
-                }
-              },
-            }}
-          >
-            {(field) => (
-              <group.Subscribe selector={(state) => state.values?.frequency}>
-                {(frequency) => (
-                  <div className="space-y-1">
-                    <field.DateField
-                      label={awaiting ? "Due date (optional)" : "Due date"}
-                      bounds={billingRange(frequency, firstMonth)}
-                      maxLength={16}
-                    />
-                    {(statement || frequency) && (
-                      <p className="text-sm text-muted">
-                        {dueWindow(frequency, firstMonth)}. A past date is fine.
-                        {frequency === "monthly" &&
-                          " Use Carry forward in Monthly to reuse the amount in later months."}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </group.Subscribe>
-            )}
-          </group.AppField>
           {!awaiting && (
-            <group.Subscribe selector={(state) => state.values?.due}>
-              {(due) =>
-                (requiredDate({ value: due }) || due.startsWith(firstMonth)) && (
-                  <group.AppField
-                    name="remaining"
-                    validators={{
-                      ...rowValidators(({ value }) =>
-                        remainingError(value, group.getFieldValue("amount")),
-                      ),
-                      onChangeListenTo: ["amount"],
-                    }}
-                  >
-                    {(field) => (
-                      <group.Subscribe selector={(state) => state.values ?? emptyCost}>
-                        {({ amount, frequency }) => (
-                          <PaymentStatus
-                            key={frequency}
-                            amount={amount}
-                            remaining={field.state.value}
-                            invalid={field.state.meta.errors.length > 0}
-                            change={field.handleChange}
-                          >
-                            <field.CadField label="Still to pay" />
-                          </PaymentStatus>
+            <group.AppField name="amount" validators={rowValidators(planAmount)}>
+              {(field) => <field.CadField label="Full amount" />}
+            </group.AppField>
+          )}
+          {!card && (
+            <>
+              <group.AppField
+                name="due"
+                validators={{
+                  ...rowValidators(({ value }) =>
+                    awaiting && !value
+                      ? undefined
+                      : dueError(value, group.getFieldValue("frequency"), firstMonth),
+                  ),
+                  onChangeListenTo: ["frequency"],
+                }}
+                listeners={{
+                  onChange: ({ value }) => {
+                    if (!requiredDate({ value }) && !value.startsWith(firstMonth)) {
+                      group.setFieldValue("remaining", "");
+                    }
+                  },
+                }}
+              >
+                {(field) => (
+                  <group.Subscribe selector={(state) => state.values?.frequency}>
+                    {(frequency) => (
+                      <div className="space-y-1">
+                        <field.DateField
+                          label={awaiting ? "Due date (optional)" : "Due date"}
+                          bounds={billingRange(frequency, firstMonth)}
+                          maxLength={16}
+                        />
+                        {(statement || frequency) && (
+                          <p className="text-sm text-muted">
+                            {dueWindow(frequency, firstMonth)}. A past date is fine.
+                            {frequency === "monthly" &&
+                              " Use Carry forward in Monthly to reuse the amount in later months."}
+                          </p>
                         )}
-                      </group.Subscribe>
+                      </div>
                     )}
-                  </group.AppField>
-                )
-              }
-            </group.Subscribe>
+                  </group.Subscribe>
+                )}
+              </group.AppField>
+              {!awaiting && (
+                <group.Subscribe selector={(state) => state.values?.due}>
+                  {(due) =>
+                    (requiredDate({ value: due }) || due.startsWith(firstMonth)) && (
+                      <group.AppField
+                        name="remaining"
+                        validators={{
+                          ...rowValidators(({ value }) =>
+                            remainingError(value, group.getFieldValue("amount")),
+                          ),
+                          onChangeListenTo: ["amount"],
+                        }}
+                      >
+                        {(field) => (
+                          <group.Subscribe selector={(state) => state.values ?? emptyCost}>
+                            {({ amount, frequency }) => (
+                              <PaymentStatus
+                                key={frequency}
+                                amount={amount}
+                                remaining={field.state.value}
+                                invalid={field.state.meta.errors.length > 0}
+                                change={field.handleChange}
+                              >
+                                <field.CadField label="Still to pay" />
+                              </PaymentStatus>
+                            )}
+                          </group.Subscribe>
+                        )}
+                      </group.AppField>
+                    )
+                  }
+                </group.Subscribe>
+              )}
+            </>
           )}
         </>
       )}

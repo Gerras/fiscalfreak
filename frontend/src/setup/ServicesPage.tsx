@@ -6,6 +6,7 @@ import { money } from "../utils";
 import { AccountOptions, CostFields, emptyCost } from "./CostFields";
 import { PlanRows } from "./PlanRows";
 import type { PlanSection } from "./planDraft";
+import { canLinkBill } from "./planValues";
 
 /** Start with an unassigned service and no duplicate cost. */
 function newService(): ServiceDraft {
@@ -25,6 +26,8 @@ export const ServicesPage = withFieldGroup({
               <p className="text-sm text-muted">
                 If you already entered Internet under Bills, choose that bill here to count it once.
                 For a new expense, such as a streaming subscription, enter its own payment details.
+                {bills.some((bill) => bill.cardIds.length === 0 && !canLinkBill(bill)) &&
+                  " Bills with multiple payments a month are already included. Leave them off this page."}
               </p>
               <PlanRows
                 section={section}
@@ -39,7 +42,7 @@ export const ServicesPage = withFieldGroup({
                   const row = `rows[${index}]` as const;
                   const available = bills.filter(
                     (bill) =>
-                      bill.cardIds.length === 0 &&
+                      canLinkBill(bill) &&
                       !section.rows.some(
                         (item) => item.id !== service.id && item.billId === bill.id,
                       ),
@@ -143,6 +146,7 @@ export const ServicesPage = withFieldGroup({
                           )}
                           <CostFields
                             key={`${row}-${service.paymentId}`}
+                            bill={undefined}
                             statement={false}
                             awaiting={false}
                             form={group}

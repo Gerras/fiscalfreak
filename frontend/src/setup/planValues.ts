@@ -1,9 +1,62 @@
-import type { BillDraft, IncomeDraft } from "../api/generated";
-import { cadToCents, planAmount, requiredDate } from "../forms/drafts";
+import type { BillDraft, IncomeDraft, ServiceDraft } from "../api/generated";
+import { cadDraft, cadToCents, planAmount, requiredDate } from "../forms/drafts";
+import { paymentDays, repeats, validDay } from "../forms/schedule";
 
 export { planAmount };
 
-const frequencyMonths = { monthly: 1, quarterly: 3, annual: 12 };
+/** The recurring register supports costs billed at most once per month. */
+export function canLinkBill(row: BillDraft) {
+  return row.cardIds.length === 0 && !repeats(row.frequency);
+}
+
+/** Calculate the month's total from one payment without rounding through dollars. */
+export function billTotal(amount: string, count: number) {
+  const cents = cadToCents(amount);
+  return cents == null || !Number.isSafeInteger(cents * count) || !count
+    ? ""
+    : cadDraft(cents * count);
+}
+
+/** Check costs against the month in which cash is actually due. */
+export function costError(row: BillDraft | ServiceDraft, firstMonth: string, card = false) {
+  const amount = planAmount({ value: row.amount });
+  if (amount) {
+    return amount;
+  }
+  if (card) {
+    return row.due || row.remaining ? "Check the card payment details." : undefined;
+  }
+  if ("cardIds" in row && repeats(row.frequency)) {
+    return repeatedBillError(row, firstMonth);
+  }
+  const date = dueError(row.due, row.frequency, firstMonth);
+  if (date) {
+    return date;
+  }
+  if (!row.due.startsWith(firstMonth)) {
+    return row.remaining ? "Clear the remaining amount for a later bill." : undefined;
+  }
+  return remainingError(row.remaining, row.amount);
+}
+
+/** Validate the schedule and outstanding balance together, including on resume. */
+function repeatedBillError(row: BillDraft, month: string) {
+  const count = paymentDays(month, row).length;
+  if (count === 0 || (row.frequency === "twice-monthly" ? row.due : row.day || row.secondDay)) {
+    return "Check the payment days for this bill.";
+  }
+  const total = billTotal(row.amount, count);
+  return planAmount({ value: total }) || remainingError(row.remaining, total);
+}
+
+const frequencyMonths = {
+  monthly: 1,
+  quarterly: 3,
+  annual: 12,
+  weekly: 1,
+  biweekly: 1,
+  "twice-monthly": 1,
+};
 
 /** Never treat a missing or invalid outstanding amount as paid. */
 export function remainingError(value: string, amount: string) {
@@ -17,7 +70,7 @@ export function remainingError(value: string, amount: string) {
 
 /** Allow day 31 for the last day of shorter months. */
 export function payDayError({ value }: { value: string }) {
-  if (!/^(?:0?[1-9]|[12]\d|3[01])$/.test(value)) {
+  if (!validDay(value)) {
     return "Enter a day from 1 to 31.";
   }
 }

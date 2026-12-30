@@ -1,6 +1,7 @@
 import type {
   BillDefaults,
   BillMonth,
+  BillSchedule,
   MonthlyContribution,
   MonthlyData,
   MonthlyPlan,
@@ -40,6 +41,19 @@ export function createBillDefaults(overrides: Partial<BillDefaults> = {}): BillD
     include: true,
     carry: false,
     excludeFrom: null,
+    ...overrides,
+  };
+}
+
+/** Create a fortnightly mortgage whose first March payment falls on a Monday. */
+export function createBillSchedule(overrides: Partial<BillSchedule> = {}): BillSchedule {
+  return {
+    frequency: "biweekly",
+    start: "2027-03",
+    amount: 100000,
+    due: "2027-03-01",
+    day: "",
+    secondDay: "",
     ...overrides,
   };
 }

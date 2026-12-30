@@ -89,8 +89,8 @@ export const BillsPage = withFieldGroup({
                     money moves here. For a shared statement, select all the cards it covers.
                   </p>
                   <p className="text-sm text-muted">
-                    Two fixed mortgage payments each month? Add a monthly bill for each due date,
-                    such as “Mortgage 1st” and “Mortgage 15th”. Enter the amount of each payment.
+                    For a mortgage, choose Every two weeks for alternating weeks or Twice monthly
+                    for two fixed dates.
                   </p>
                   <PlanRows
                     section={section}
@@ -169,6 +169,7 @@ export const BillsPage = withFieldGroup({
                           )}
                           <CostFields
                             key={row}
+                            bill={bill}
                             card={false}
                             form={group}
                             fields={row}

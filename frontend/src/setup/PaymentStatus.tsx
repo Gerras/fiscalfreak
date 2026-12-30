@@ -22,12 +22,14 @@ export function PaymentStatus({
   change,
   invalid,
   children,
+  monthly,
 }: {
   amount: string;
   remaining: string;
   change: (value: string) => void;
   invalid: boolean;
   children: ReactNode;
+  monthly?: boolean;
 }) {
   const name = useId();
   const [status, setStatus] = useState(() => paymentStatus(amount, remaining));
@@ -42,7 +44,9 @@ export function PaymentStatus({
   const missing = invalid && !status;
   return (
     <fieldset className="min-w-0 space-y-2">
-      <legend className="mb-1 text-sm font-medium">Payment status</legend>
+      <legend className="mb-1 text-sm font-medium">
+        Payment status{monthly && " for this month"}
+      </legend>
       <div className="flex flex-wrap gap-1.5">
         {statuses.map((choice) => (
           <label
@@ -77,7 +81,9 @@ export function PaymentStatus({
         <div className="space-y-1">
           {children}
           <p className="text-sm text-muted">
-            If you’ve already paid $30 of an $80 bill, enter $50.
+            {monthly
+              ? "Enter the total still due this month. We apply payments to the earliest dates first."
+              : "If you’ve already paid $30 of an $80 bill, enter $50."}
           </p>
         </div>
       )}

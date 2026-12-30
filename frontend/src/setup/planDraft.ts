@@ -6,7 +6,15 @@ import type {
   OnboardingDraft,
   ServiceDraft,
 } from "../api/generated";
-import { dueError, payDayError, paydayError, planAmount, remainingError } from "./planValues";
+import {
+  canLinkBill,
+  costError,
+  dueError,
+  payDayError,
+  paydayError,
+  planAmount,
+  remainingError,
+} from "./planValues";
 
 export { dueError, payDayError, paydayError, planAmount, remainingError };
 
@@ -97,25 +105,6 @@ export function validateIncome(draft: PlanDraft) {
   }
 }
 
-/** Check costs against the month in which cash is actually due. */
-function costError(row: BillDraft | ServiceDraft, firstMonth: string, card = false) {
-  const amount = planAmount({ value: row.amount });
-  if (amount) {
-    return amount;
-  }
-  if (card) {
-    return row.due || row.remaining ? "Check the card payment details." : undefined;
-  }
-  const date = dueError(row.due, row.frequency, firstMonth);
-  if (date) {
-    return date;
-  }
-  if (!row.due.startsWith(firstMonth)) {
-    return row.remaining ? "Clear the remaining amount for a later bill." : undefined;
-  }
-  return remainingError(row.remaining, row.amount);
-}
-
 /** Ensure each card is counted once, even when several share one statement. */
 export function validateBills(draft: PlanDraft) {
   const error = answerError(draft.bills, "a bill");
@@ -158,9 +147,7 @@ export function validateServices(draft: PlanDraft) {
   if (error) {
     return error;
   }
-  const bills = new Set(
-    draft.bills.rows.filter((row) => row.cardIds.length === 0).map((row) => row.id),
-  );
+  const bills = new Set(draft.bills.rows.filter(canLinkBill).map((row) => row.id));
   for (const [index, row] of draft.services.rows.entries()) {
     const label = `Service ${index + 1}.`;
     if (!row.name.trim()) {

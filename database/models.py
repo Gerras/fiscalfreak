@@ -255,6 +255,7 @@ class Commitment(Base):
     effective_from: Mapped[str | None] = mapped_column(Text)
     estimated: Mapped[int | None]
     first_due: Mapped[str | None] = mapped_column(Text)
+    second_day: Mapped[int | None]
 
 
 class Bill(Base):
