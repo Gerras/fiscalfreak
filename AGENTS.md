@@ -16,6 +16,30 @@ Use two spaces and a 100-column target. Biome warns at 200 lines and enforces a 
 
 Prefer Vitest integration tests with React Testing Library, user-event, a fresh query cache and MSW at the HTTP boundary. Use generated API types for synthetic fixtures. Keep focused unit tests for calculations, date boundaries and URL state. Never load household data or contact a running dashboard in tests.
 
+### Vitest integration tests
+
+Give each test one behavior and a name that describes the expected outcome. Several assertions
+can verify that outcome. Start on the relevant page with a saved draft from MSW and `renderPage`.
+Keep the full journey in Playwright.
+
+Follow the test driver in `frontend/tests/planEditor.ts` and the examples in
+`frontend/tests/setupPlan.test.tsx`. Group related interactions in small typed functions. Await
+dependent actions in order, locate controls by role or label and scope repeated rows with `within`.
+Use `findBy` for elements that appear asynchronously. Keep simple clicks, the inputs that matter
+and the expected results visible in the test. Put shared fictional data and MSW handlers in
+fixtures such as `frontend/tests/planFixtures.ts`.
+
+```ts
+test("a paid bill saves an explicit zero remaining", async () => {
+  const { user, saves, addBill } = await openPlan("bills", { income: none });
+  const bill = await addBill(internet);
+  await user.type(bill.getByLabelText(/Remaining/), "0");
+  await user.click(button("Continue"));
+  expect(await screen.findByRole("heading", { name: "Recurring expenses" })).toBeVisible();
+  expect(saves.at(-1)?.draft.bills?.rows?.[0].remaining).toBe("0");
+});
+```
+
 ### Playwright journeys
 
 Use Playwright for a few important journeys through the production build. Import `test` and `expect` from `frontend/e2e/fixtures.ts`. The fixture restricts traffic to the test server and gives each test its own disposable SQLite database. Use `test.use({ mode: "empty" })` for onboarding.
