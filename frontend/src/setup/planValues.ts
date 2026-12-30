@@ -10,7 +10,7 @@ export function remainingError(value: string, amount: string) {
   const remaining = cadToCents(value);
   const total = cadToCents(amount);
   if (remaining != null && total != null && remaining > total) {
-    return "The remaining amount cannot exceed the planned amount.";
+    return "Enter no more than the full amount.";
   }
   return planAmount({ value });
 }
@@ -39,6 +39,23 @@ export function paydayError(
   return requiredDate({ value });
 }
 
+/** Show the first billing cycle as calendar dates, independent of today's date. */
+export function dueWindow(frequency: BillDraft["frequency"], firstMonth: string) {
+  const start = new Date(`${firstMonth}-01T00:00:00Z`);
+  if (!Number.isFinite(start.getTime())) {
+    return "the first billing period";
+  }
+  const end = new Date(start);
+  end.setUTCMonth(start.getUTCMonth() + (frequency ? frequencyMonths[frequency] : 1), 0);
+  const display = new Intl.DateTimeFormat("en-CA", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  return `${display.format(start)} through ${display.format(end)}`;
+}
+
 /** Check the next due date against the first billing cycle. */
 export function dueError(value: string, frequency: BillDraft["frequency"], firstMonth: string) {
   const error = requiredDate({ value });
@@ -51,8 +68,6 @@ export function dueError(value: string, frequency: BillDraft["frequency"], first
     Number(value.slice(5, 7)) -
     Number(firstMonth.slice(5, 7));
   if (offset < 0 || offset >= months) {
-    return months === 1
-      ? "Choose a date in the first planning month."
-      : `Choose a date within ${months} months starting in ${firstMonth}.`;
+    return `Enter a date from ${dueWindow(frequency, firstMonth)}. A past date is fine.`;
   }
 }

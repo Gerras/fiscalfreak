@@ -64,7 +64,7 @@ export async function open(page: OnboardingState["page"], draft: Partial<Onboard
     await user.type(bill.getByLabelText("Bill name"), name);
     await user.selectOptions(bill.getByLabelText("Funding account"), fundingId);
     await user.selectOptions(bill.getByLabelText("Frequency"), frequency);
-    await user.type(bill.getByLabelText(/Amount \(CAD/), amount);
+    await user.type(bill.getByLabelText(/Full amount \(CAD/), amount);
     await user.type(bill.getByLabelText(/Due date/), due);
     return bill;
   }
@@ -98,9 +98,9 @@ export async function open(page: OnboardingState["page"], draft: Partial<Onboard
   ) {
     await user.selectOptions(service.getByLabelText("Payment account"), paymentId);
     await user.selectOptions(service.getByLabelText("Frequency"), frequency);
-    await user.type(service.getByLabelText(/Amount \(CAD/), amount);
+    await user.type(service.getByLabelText(/Full amount \(CAD/), amount);
     await user.type(service.getByLabelText(/Due date/), due);
-    await user.type(service.getByLabelText(/Remaining/), remaining);
+    await user.type(service.getByLabelText(/Still to pay/), remaining);
   }
 
   return {

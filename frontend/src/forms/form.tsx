@@ -1,6 +1,7 @@
 import { createFormHook, createFormHookContexts } from "@tanstack/react-form";
 import { type ReactNode, useId } from "react";
 import { inputClass, Select } from "../components/ui";
+import { BalanceInput } from "./BalanceInput";
 
 const { formContext, fieldContext, useFieldContext } = createFormHookContexts();
 
@@ -69,6 +70,34 @@ function TextField({
   );
 }
 
+/** Display account balances as currency while keeping the original decimal string in the form. */
+function BalanceField({ allowOverdraft }: { allowOverdraft: boolean }) {
+  const { field, control, error } = useControl<string>();
+  return (
+    <div className="grid min-w-0 gap-1">
+      <label htmlFor={control.id} className="text-sm font-medium">
+        Opening balance (CAD)
+      </label>
+      <BalanceInput {...control} value={field.state.value} change={field.handleChange} />
+      {(allowOverdraft || field.state.value.startsWith("-")) && (
+        <label className="flex items-center gap-2 text-sm text-muted">
+          <input
+            type="checkbox"
+            checked={field.state.value.startsWith("-")}
+            onChange={(event) =>
+              field.handleChange(
+                event.currentTarget.checked ? `-${field.state.value}` : field.state.value.slice(1),
+              )
+            }
+          />
+          Overdrawn
+        </label>
+      )}
+      <ErrorMessage id={control.id} error={error} />
+    </div>
+  );
+}
+
 /** Edit CAD as text so incomplete decimals survive blur and validation. */
 function CadField({
   label,
@@ -107,6 +136,25 @@ function SelectField({ label, children }: { label: string; children: ReactNode }
   );
 }
 
+/** Confirm a single applicable answer while keeping an unanswered draft distinct. */
+function ConfirmField({ label, answer }: { label: string; answer: string }) {
+  const { field, control, error } = useControl<string>();
+  return (
+    <div className="grid gap-1">
+      <label htmlFor={control.id} className="flex items-center gap-2 text-sm font-medium">
+        <input
+          {...control}
+          type="checkbox"
+          checked={field.state.value === answer}
+          onChange={(event) => field.handleChange(event.currentTarget.checked ? answer : "")}
+        />
+        {label}
+      </label>
+      <ErrorMessage id={control.id} error={error} />
+    </div>
+  );
+}
+
 /** Bind a boolean choice and its validation message to a native checkbox. */
 function CheckboxField({ label }: { label: string }) {
   const { field, control, error } = useControl<boolean>();
@@ -129,6 +177,14 @@ function CheckboxField({ label }: { label: string }) {
 export const { useAppForm, withFieldGroup } = createFormHook({
   fieldContext,
   formContext,
-  fieldComponents: { TextField, CadField, DateField, SelectField, CheckboxField },
+  fieldComponents: {
+    TextField,
+    BalanceField,
+    CadField,
+    DateField,
+    SelectField,
+    CheckboxField,
+    ConfirmField,
+  },
   formComponents: {},
 });

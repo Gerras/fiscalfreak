@@ -88,7 +88,7 @@ const AccountFields = withFieldGroup({
   render: ({ group, index }) => {
     const row = `accounts[${index}]` as const;
     return (
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid items-start gap-3 sm:grid-cols-2">
         <group.AppField
           name={`${row}.name`}
           validators={rowValidators(({ value }) =>
@@ -175,7 +175,7 @@ const AccountFields = withFieldGroup({
                     onChangeListenTo: [`${row}.kind`, `${row}.spending`, `${row}.balanceDate`],
                   }}
                 >
-                  {(field) => <field.CadField label="Opening balance" maxLength={64} />}
+                  {(field) => <field.BalanceField allowOverdraft={kind !== "cash"} />}
                 </group.AppField>
                 <group.AppField
                   name={`${row}.balanceDate`}

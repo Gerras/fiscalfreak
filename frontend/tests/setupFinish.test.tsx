@@ -19,7 +19,7 @@ test("listed savings balances require confirmation", async () => {
   });
   expect(screen.getByText(/Nest · \$1,200.00/)).toBeVisible();
   await user.click(PlanDriver.button("Continue"));
-  expect(screen.getByLabelText("Existing savings")).toHaveFocus();
+  expect(screen.getByLabelText("These savings balances are correct")).toHaveFocus();
 });
 
 test("the amount left to transfer cannot exceed the contribution", async () => {
@@ -45,7 +45,7 @@ test("resuming preserves an unfinished reserve and a fully transferred contribut
   const { user, saves, addContribution, saveAndResume } = await FinishDriver.openSavings({
     accounts: [createAccountDraft(), createSavingsAccountDraft()],
   });
-  await user.selectOptions(screen.getByLabelText("Existing savings"), "listed");
+  await user.click(screen.getByLabelText("These savings balances are correct"));
   await addContribution(createContributionDraft({ remaining: "0" }));
   await user.type(screen.getByLabelText(/Cash reserve/), "3.");
   await saveAndResume();
@@ -60,8 +60,8 @@ test("resuming preserves an unfinished reserve and a fully transferred contribut
 test("confirming no savings or contributions saves the reserve for review", async () => {
   const { revisions } = installReview();
   const { user, saves } = await FinishDriver.openSavings();
-  await user.selectOptions(screen.getByLabelText("Existing savings"), "none");
-  await user.click(screen.getByLabelText("No planned contributions"));
+  await user.click(screen.getByLabelText("I have no savings accounts"));
+  await user.click(screen.getByLabelText("I’m not putting money into savings this month"));
   await user.type(screen.getByLabelText(/Cash reserve/), "3500");
   await user.click(PlanDriver.button("Continue"));
   expect(await screen.findByText("Cash shortfall of $500.00")).toBeVisible();

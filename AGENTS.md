@@ -60,7 +60,7 @@ test("a paid bill saves an explicit zero remaining", async () => {
     income: createIncomeSectionDraft(),
   });
   const bill = await addBill(createBillDraft());
-  await user.type(bill.getByLabelText(/Remaining/), "0");
+  await user.type(bill.getByLabelText(/Still to pay/), "0");
   await user.click(PlanDriver.button("Continue"));
   expect(await screen.findByRole("heading", { name: "Recurring expenses" })).toBeVisible();
   expect(saves.at(-1)?.draft.bills?.rows?.[0].remaining).toBe("0");

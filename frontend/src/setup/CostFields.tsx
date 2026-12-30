@@ -2,6 +2,7 @@ import type { AccountDraft, BillDraft } from "../api/generated";
 import { requiredDate, rowValidators } from "../forms/drafts";
 import { withFieldGroup } from "../forms/form";
 import { dueError, planAmount, remainingError } from "./planDraft";
+import { dueWindow } from "./planValues";
 
 export const emptyCost = {
   amount: "",
@@ -65,7 +66,7 @@ export const CostFields = withFieldGroup({
       )}
       {!awaiting && (
         <group.AppField name="amount" validators={rowValidators(planAmount)}>
-          {(field) => <field.CadField label="Amount" maxLength={64} />}
+          {(field) => <field.CadField label="Full amount" maxLength={64} />}
         </group.AppField>
       )}
       {!card && (
@@ -89,10 +90,23 @@ export const CostFields = withFieldGroup({
             }}
           >
             {(field) => (
-              <field.DateField
-                label={awaiting ? "Due date (optional)" : "Due date"}
-                maxLength={16}
-              />
+              <div className="space-y-1">
+                <field.DateField
+                  label={awaiting ? "Due date (optional)" : "Due date"}
+                  maxLength={16}
+                />
+                <group.Subscribe selector={(state) => state.values?.frequency}>
+                  {(frequency) =>
+                    (statement || frequency) && (
+                      <p className="text-sm text-muted">
+                        {dueWindow(frequency, firstMonth)}. A past date is fine.
+                        {frequency === "monthly" &&
+                          " Use Carry forward in Monthly to reuse the amount in later months."}
+                      </p>
+                    )
+                  }
+                </group.Subscribe>
+              </div>
             )}
           </group.AppField>
           {!awaiting && (
@@ -108,7 +122,15 @@ export const CostFields = withFieldGroup({
                       onChangeListenTo: ["amount"],
                     }}
                   >
-                    {(field) => <field.CadField label="Remaining" maxLength={64} />}
+                    {(field) => (
+                      <div className="space-y-1">
+                        <field.CadField label="Still to pay" maxLength={64} />
+                        <p className="text-sm text-muted">
+                          Enter the unpaid part. For an $80 bill with $30 paid, enter $50. Enter 0
+                          if paid in full.
+                        </p>
+                      </div>
+                    )}
                   </group.AppField>
                 )
               }
@@ -118,7 +140,15 @@ export const CostFields = withFieldGroup({
       )}
       {!statement && (
         <group.AppField name="estimated">
-          {(field) => <field.CheckboxField label="Estimated amount" />}
+          {(field) => (
+            <div className="space-y-1 sm:col-span-2">
+              <field.CheckboxField label="This amount is an estimate" />
+              <p className="text-sm text-muted">
+                Use your best guess for a variable cost, like electricity. We include it in the
+                forecast and mark it as an estimate on Review.
+              </p>
+            </div>
+          )}
         </group.AppField>
       )}
     </>

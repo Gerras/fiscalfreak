@@ -60,9 +60,9 @@ export class Plan {
         await row.getByLabel("Bill name").fill(bill.name);
         await row.getByLabel("Funding account").selectOption({ label: "Everyday" });
         await row.getByLabel("Frequency").selectOption({ label: "Monthly" });
-        await row.getByLabel("Amount (CAD)").fill(bill.amount);
+        await row.getByLabel("Full amount (CAD)").fill(bill.amount);
         await row.getByLabel("Due date").fill(bill.due);
-        await row.getByLabel("Remaining (CAD)").fill(bill.amount);
+        await row.getByLabel("Still to pay (CAD)").fill(bill.amount);
       }
       await this.page.getByRole("button", { name: "Add statement for Maple Visa" }).click();
       const card = this.page.getByRole("group", { name: "Bill 3" });
@@ -78,13 +78,15 @@ export class Plan {
       const add = this.page.getByRole("button", { name: "Add service" });
       await add.click();
       await this.page.getByLabel("Service name").fill("Internet");
-      await this.page.getByLabel("Link to bill").selectOption({ label: "Internet" });
+      await this.page
+        .getByLabel("Already entered under Bills?")
+        .selectOption({ label: "Internet" });
       await add.click();
       const service = this.page.getByRole("group", { name: "Service 2" });
       await service.getByLabel("Service name").fill("Orchard TV");
       await service.getByLabel("Payment account").selectOption({ label: "Maple Visa" });
       await service.getByLabel("Frequency").selectOption({ label: "Monthly" });
-      await service.getByLabel("Amount (CAD)").fill(amount);
+      await service.getByLabel("Full amount (CAD)").fill(amount);
       await this.next();
     });
   }
@@ -92,11 +94,9 @@ export class Plan {
   /** Enter a planned contribution separately from the current savings balance. */
   async enterSavings({ contribution, reserve }: { contribution: string; reserve: string }) {
     await test.step("Plan a savings transfer and leave a cash reserve", async () => {
-      await this.page
-        .getByLabel("Existing savings")
-        .selectOption({ label: "Confirm listed savings accounts" });
-      await this.page.getByRole("button", { name: "Add contribution" }).click();
-      await this.page.getByLabel("Contribution name").fill("Emergency fund");
+      await this.page.getByLabel("These savings balances are correct").check();
+      await this.page.getByRole("button", { name: "Add savings transfer" }).click();
+      await this.page.getByLabel("What are you saving for?").fill("Emergency fund");
       await this.page.getByLabel("From account").selectOption({ label: "Everyday" });
       await this.page.getByLabel("To account").selectOption({ label: "Rainy day" });
       await this.page.getByLabel("Transfer date").fill("2027-03-20");
@@ -107,7 +107,7 @@ export class Plan {
 
   /** Keep the full transfer outstanding when changing the amount. */
   private async submitTransfer(amount: string) {
-    await this.page.getByLabel("Planned amount").fill(amount);
+    await this.page.getByLabel("Total to save").fill(amount);
     await this.page.getByLabel("Still to transfer").fill(amount);
     await this.next();
   }

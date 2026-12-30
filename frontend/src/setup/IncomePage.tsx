@@ -2,6 +2,7 @@ import type { AccountDraft, IncomeDraft } from "../api/generated";
 import { rowValidators } from "../forms/drafts";
 import { withFieldGroup } from "../forms/form";
 import { IncomeSourceFields } from "../forms/IncomeFields";
+import { monthLabel } from "../utils";
 import { PlanRows } from "./PlanRows";
 import { type PlanSection, payDayError, paydayError } from "./planDraft";
 
@@ -86,12 +87,23 @@ const Schedule = withFieldGroup({
                 validators={rowValidators(({ value }) => paydayError(value, frequency, firstMonth))}
               >
                 {(field) => (
-                  <field.DateField
-                    label={
-                      frequency === "irregular" ? "Expected payday (optional)" : "Known payday"
-                    }
-                    maxLength={16}
-                  />
+                  <div className="space-y-1">
+                    <field.DateField
+                      label={
+                        frequency === "irregular"
+                          ? "Expected payday (optional)"
+                          : "One actual payday"
+                      }
+                      maxLength={16}
+                    />
+                    {frequency !== "irregular" && (
+                      <p className="text-sm text-muted">
+                        Enter any past or upcoming payday. We use that date and a{" "}
+                        {frequency === "weekly" ? 7 : 14}-day interval to find all your paydays in{" "}
+                        {monthLabel(firstMonth)}.
+                      </p>
+                    )}
+                  </div>
                 )}
               </group.AppField>
             );
@@ -114,7 +126,7 @@ export const IncomePage = withFieldGroup({
             <div className="space-y-4">
               <p className="text-sm text-muted">
                 Enter take-home pay per deposit. For irregular income, estimate the total for{" "}
-                {firstMonth}. Use day 31 for the last day of the month.
+                {monthLabel(firstMonth)}. Use day 31 for the last day of the month.
               </p>
               <PlanRows
                 section={section}
@@ -126,7 +138,7 @@ export const IncomePage = withFieldGroup({
                 changeAnswer={(value) => group.setFieldValue("answer", value)}
               >
                 {(source, index) => (
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid items-start gap-3 sm:grid-cols-2">
                     <IncomeSourceFields
                       form={group}
                       fields={{ sources: "rows" }}
