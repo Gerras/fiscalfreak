@@ -1,21 +1,39 @@
 import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import * as PlanDriver from "./planDriver";
-import { bank, cards, cloud, internet, none, pay, statement, visa } from "./planFixtures";
+import {
+  createAccountDraft,
+  createBillDraft,
+  createBillsSectionDraft,
+  createCardDraft,
+  createIncomeDraft,
+  createIncomeSectionDraft,
+  createStatementDraft,
+} from "./planFixtures";
+
+/** Create the two different cards that share a statement in these tests. */
+function createSharedAccounts() {
+  return [createAccountDraft(), createCardDraft(), createCardDraft({ id: "extra", name: "Extra" })];
+}
 
 const sections = [
-  { page: "income", label: "No income", next: "Bills and obligations", draft: {} },
-  { page: "bills", label: "No bills", next: "Recurring expenses", draft: { income: none } },
+  { page: "income", label: "No income", next: "Bills and obligations", draft: () => ({}) },
+  {
+    page: "bills",
+    label: "No bills",
+    next: "Recurring expenses",
+    draft: () => ({ income: createIncomeSectionDraft() }),
+  },
   {
     page: "services",
     label: "No recurring services",
     next: "Savings and reserve",
-    draft: { income: none, bills: none },
+    draft: () => ({ income: createIncomeSectionDraft(), bills: createBillsSectionDraft() }),
   },
 ] as const;
 
 test.each(sections)("$page blocks progress without an answer", async ({ page, draft }) => {
-  const { user, saves } = await PlanDriver.open(page, draft);
+  const { user, saves } = await PlanDriver.open(page, draft());
   await user.click(PlanDriver.button("Continue"));
   expect(await screen.findByText(/or confirm you have none/)).toHaveFocus();
   expect(saves).toHaveLength(0);
@@ -24,7 +42,7 @@ test.each(sections)("$page blocks progress without an answer", async ({ page, dr
 test.each(sections)(
   "$label saves an explicit empty section",
   async ({ page, label, next, draft }) => {
-    const { user, saves } = await PlanDriver.open(page, draft);
+    const { user, saves } = await PlanDriver.open(page, draft());
     await user.click(screen.getByRole("checkbox", { name: label }));
     await user.click(PlanDriver.button("Continue"));
     expect(await screen.findByRole("heading", { name: next })).toBeVisible();
@@ -34,21 +52,21 @@ test.each(sections)(
 
 test("Continue focuses an incomplete take-home amount", async () => {
   const { user, addTwiceMonthlyIncome } = await PlanDriver.open("income");
-  await addTwiceMonthlyIncome({ ...pay, amount: "2500." });
+  await addTwiceMonthlyIncome(createIncomeDraft({ amount: "2500." }));
   await user.click(PlanDriver.button("Continue"));
   expect(screen.getByLabelText(/Take-home pay/)).toHaveFocus();
 });
 
 test("two monthly pay days must differ", async () => {
   const { user, addTwiceMonthlyIncome } = await PlanDriver.open("income");
-  await addTwiceMonthlyIncome({ ...pay, day: "15", secondDay: "15" });
+  await addTwiceMonthlyIncome(createIncomeDraft({ day: "15", secondDay: "15" }));
   await user.click(PlanDriver.button("Continue"));
   expect(screen.getByLabelText("Second pay day (1–31)")).toBeInvalid();
 });
 
 test("resuming preserves the exact unfinished pay amount", async () => {
   const { addTwiceMonthlyIncome, saveAndResume, saves } = await PlanDriver.open("income");
-  await addTwiceMonthlyIncome({ ...pay, amount: "2500." });
+  await addTwiceMonthlyIncome(createIncomeDraft({ amount: "2500." }));
   await saveAndResume();
   expect(screen.getByLabelText(/Take-home pay/)).toHaveValue("2500.");
   expect(saves.at(-1)?.draft.income?.rows?.[0].amount).toBe("2500.");
@@ -56,18 +74,20 @@ test("resuming preserves the exact unfinished pay amount", async () => {
 
 test("Continue focuses an impossible biweekly payday", async () => {
   const { user } = await PlanDriver.open("income", {
-    income: {
-      answer: "listed",
-      rows: [{ ...pay, frequency: "biweekly", day: "", secondDay: "", payday: "2027-02-29" }],
-    },
+    income: createIncomeSectionDraft({
+      rows: [
+        createIncomeDraft({ frequency: "biweekly", day: "", secondDay: "", payday: "2027-02-29" }),
+      ],
+    }),
   });
   await user.click(PlanDriver.button("Continue"));
   expect(screen.getByLabelText(/Known payday/)).toHaveFocus();
 });
 
 test("switching pay schedules clears old dates and preserves the source ID", async () => {
+  const pay = createIncomeDraft();
   const { user, saves } = await PlanDriver.open("income", {
-    income: { answer: "listed", rows: [pay] },
+    income: createIncomeSectionDraft({ rows: [pay] }),
   });
   const schedule = screen.getByLabelText("Pay schedule");
   await user.selectOptions(schedule, "biweekly");
@@ -86,8 +106,8 @@ test("switching pay schedules clears old dates and preserves the source ID", asy
 });
 
 test("the remaining bill amount cannot exceed the planned amount", async () => {
-  const { user, addBill } = await PlanDriver.open("bills", { income: none });
-  const bill = await addBill({ ...internet, amount: "80" });
+  const { user, addBill } = await PlanDriver.open("bills", { income: createIncomeSectionDraft() });
+  const bill = await addBill(createBillDraft({ amount: "80" }));
   const remaining = bill.getByLabelText(/Remaining/);
   await user.type(remaining, "81");
   await user.click(PlanDriver.button("Continue"));
@@ -95,8 +115,10 @@ test("the remaining bill amount cannot exceed the planned amount", async () => {
 });
 
 test("a paid bill saves an explicit zero remaining", async () => {
-  const { user, saves, addBill } = await PlanDriver.open("bills", { income: none });
-  const bill = await addBill(internet);
+  const { user, saves, addBill } = await PlanDriver.open("bills", {
+    income: createIncomeSectionDraft(),
+  });
+  const bill = await addBill(createBillDraft());
   await user.type(bill.getByLabelText(/Remaining/), "0");
   await user.click(PlanDriver.button("Continue"));
   expect(await screen.findByRole("heading", { name: "Recurring expenses" })).toBeVisible();
@@ -104,8 +126,12 @@ test("a paid bill saves an explicit zero remaining", async () => {
 });
 
 test("an annual bill due in a later month has no remaining amount this month", async () => {
-  const { user, saves, addBill } = await PlanDriver.open("bills", { income: none });
-  const bill = await addBill({ ...cloud, due: "2027-07-01" });
+  const { user, saves, addBill } = await PlanDriver.open("bills", {
+    income: createIncomeSectionDraft(),
+  });
+  const bill = await addBill(
+    createBillDraft({ frequency: "annual", due: "2027-07-01", remaining: "" }),
+  );
   expect(bill.queryByLabelText(/Remaining/)).not.toBeInTheDocument();
   await user.click(PlanDriver.button("Continue"));
   expect(await screen.findByRole("heading", { name: "Recurring expenses" })).toBeVisible();
@@ -114,8 +140,8 @@ test("an annual bill due in a later month has no remaining amount this month", a
 
 test("every card needs a statement link", async () => {
   const { user, addPendingStatement } = await PlanDriver.open("bills", {
-    accounts: cards,
-    income: none,
+    accounts: createSharedAccounts(),
+    income: createIncomeSectionDraft(),
   });
   await addPendingStatement("Visa", "bank");
   await user.click(PlanDriver.button("Continue"));
@@ -123,10 +149,12 @@ test("every card needs a statement link", async () => {
 });
 
 test("a shared statement keeps both card IDs when moved ahead of another bill", async () => {
+  const internet = createBillDraft();
+  const statement = createStatementDraft();
   const { user, saves } = await PlanDriver.open("bills", {
-    accounts: cards,
-    income: none,
-    bills: { answer: "listed", rows: [internet, statement] },
+    accounts: createSharedAccounts(),
+    income: createIncomeSectionDraft(),
+    bills: createBillsSectionDraft({ rows: [internet, statement] }),
   });
   const row = within(screen.getByRole("group", { name: "Bill 2" }));
   await user.click(row.getByLabelText("Extra"));
@@ -140,21 +168,16 @@ test("a shared statement keeps both card IDs when moved ahead of another bill", 
 });
 
 test("marking a statement as pending clears both amounts", async () => {
+  const statement = createStatementDraft({
+    amount: "300",
+    remaining: "100",
+    due: "2027-03-20",
+    awaitingStatement: false,
+  });
   const { user, saves } = await PlanDriver.open("bills", {
-    accounts: [bank, visa],
-    income: none,
-    bills: {
-      answer: "listed",
-      rows: [
-        {
-          ...statement,
-          amount: "300",
-          remaining: "100",
-          due: "2027-03-20",
-          awaitingStatement: false,
-        },
-      ],
-    },
+    accounts: [createAccountDraft(), createCardDraft()],
+    income: createIncomeSectionDraft(),
+    bills: createBillsSectionDraft({ rows: [statement] }),
   });
   await user.click(screen.getByLabelText("Awaiting statement"));
   await user.click(PlanDriver.button("Continue"));

@@ -1,13 +1,24 @@
 import { screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import * as PlanDriver from "./planDriver";
-import { bank, cloud, internet, none, statement, storage, tv, visa } from "./planFixtures";
+import {
+  createAccountDraft,
+  createBillDraft,
+  createBillsSectionDraft,
+  createCardDraft,
+  createIncomeSectionDraft,
+  createLinkedServiceDraft,
+  createServiceDraft,
+  createServicesSectionDraft,
+  createStatementDraft,
+} from "./planFixtures";
 
 test("linking a service stores the bill ID and removes its standalone payment", async () => {
+  const internet = createBillDraft();
   const { user, saves } = await PlanDriver.open("services", {
-    income: none,
-    bills: { answer: "listed", rows: [internet] },
-    services: { answer: "listed", rows: [{ ...tv, name: "Internet" }] },
+    income: createIncomeSectionDraft(),
+    bills: createBillsSectionDraft({ rows: [internet] }),
+    services: createServicesSectionDraft({ rows: [createServiceDraft({ name: "Internet" })] }),
   });
   await user.selectOptions(screen.getByLabelText("Link to bill"), internet.id);
   await user.click(PlanDriver.button("Continue"));
@@ -22,11 +33,15 @@ test("linking a service stores the bill ID and removes its standalone payment", 
 });
 
 test("moving a service to a card clears only its cash payment details", async () => {
+  const internet = createBillDraft();
+  const tv = createServiceDraft();
   const { user, saves, addService, payServiceSeparately } = await PlanDriver.open("services", {
-    accounts: [bank, visa],
-    income: none,
-    bills: { answer: "listed", rows: [internet, statement] },
-    services: { answer: "listed", rows: [{ ...storage, billId: internet.id }] },
+    accounts: [createAccountDraft(), createCardDraft()],
+    income: createIncomeSectionDraft(),
+    bills: createBillsSectionDraft({ rows: [internet, createStatementDraft()] }),
+    services: createServicesSectionDraft({
+      rows: [createLinkedServiceDraft({ billId: internet.id })],
+    }),
   });
   const service = await addService(tv.name);
   await payServiceSeparately(service, tv);
@@ -41,9 +56,10 @@ test("moving a service to a card clears only its cash payment details", async ()
 });
 
 test("Back saves a newly linked service before returning to bills", async () => {
+  const cloud = createBillDraft({ id: "cloud", name: "Cloud" });
   const { user, saves, addService } = await PlanDriver.open("services", {
-    income: none,
-    bills: { answer: "listed", rows: [cloud] },
+    income: createIncomeSectionDraft(),
+    bills: createBillsSectionDraft({ rows: [cloud] }),
   });
   const service = await addService("Storage");
   await user.selectOptions(service.getByLabelText("Link to bill"), cloud.id);
@@ -53,10 +69,13 @@ test("Back saves a newly linked service before returning to bills", async () => 
 });
 
 test("removing a linked bill blocks progress until the service is reassigned", async () => {
+  const cloud = createBillDraft({ id: "cloud", name: "Cloud" });
   const { user } = await PlanDriver.open("bills", {
-    income: none,
-    bills: { answer: "listed", rows: [cloud] },
-    services: { answer: "listed", rows: [storage] },
+    income: createIncomeSectionDraft(),
+    bills: createBillsSectionDraft({ rows: [cloud] }),
+    services: createServicesSectionDraft({
+      rows: [createLinkedServiceDraft({ billId: cloud.id })],
+    }),
   });
   await user.click(PlanDriver.button("Remove"));
   await user.click(screen.getByLabelText("No bills"));
@@ -69,9 +88,11 @@ test("removing a linked bill blocks progress until the service is reassigned", a
 
 test("an unavailable bill link can be replaced with a separate payment", async () => {
   const { user, saves, payServiceSeparately } = await PlanDriver.open("services", {
-    income: none,
-    bills: none,
-    services: { answer: "listed", rows: [storage] },
+    income: createIncomeSectionDraft(),
+    bills: createBillsSectionDraft(),
+    services: createServicesSectionDraft({
+      rows: [createLinkedServiceDraft({ billId: "deleted" })],
+    }),
   });
   const service = within(screen.getByRole("group", { name: "Service 1" }));
   await user.selectOptions(service.getByLabelText("Link to bill"), "");
