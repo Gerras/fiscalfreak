@@ -1,15 +1,18 @@
 import { screen } from "@testing-library/react";
 import type { ContributionDraft, OnboardingDraft } from "../src/api/generated";
-import { installReview, noObligations } from "./finishFixtures";
+import {
+  createSavingsOnboardingDraft,
+  createSavingsSectionDraft,
+  installReview,
+} from "./finishFixtures";
 import * as PlanDriver from "./planDriver";
-import { none } from "./planFixtures";
 
 /** Open the savings page with earlier questions answered and optional saved transfers. */
 export async function openSavings(draft: Partial<OnboardingDraft> = {}) {
-  const { user, saves, saveAndResume } = await PlanDriver.open("savings", {
-    ...noObligations,
-    ...draft,
-  });
+  const { user, saves, saveAndResume } = await PlanDriver.open(
+    "savings",
+    createSavingsOnboardingDraft(draft),
+  );
 
   /** Enter a transfer between accounts, including the outstanding portion. */
   async function addContribution({
@@ -37,10 +40,12 @@ export async function openSavings(draft: Partial<OnboardingDraft> = {}) {
 /** Start with a saved reserve and wait for the review to show its acknowledgement. */
 export async function openShortfall({ failOnce = false } = {}) {
   const { revisions, requests } = installReview({ failOnce });
-  const { user, saves } = await PlanDriver.open("review", {
-    ...noObligations,
-    savings: { ...none, existing: "none", reserve: "3500" },
-  });
+  const { user, saves } = await PlanDriver.open(
+    "review",
+    createSavingsOnboardingDraft({
+      savings: createSavingsSectionDraft({ reserve: "3500" }),
+    }),
+  );
   const acknowledgement = await screen.findByLabelText(/I understand/);
 
   /** Change the reserve and wait for the revised review. */

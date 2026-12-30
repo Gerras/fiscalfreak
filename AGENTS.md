@@ -27,20 +27,37 @@ easy to spot in each test. Follow `frontend/tests/planDriver.ts` and the example
 `frontend/tests/setupPlan.test.tsx`. Group related interactions in small typed functions. Await
 dependent actions in order, locate controls by role or label and scope repeated rows with `within`.
 Use `findBy` for elements that appear asynchronously. Keep simple clicks, the inputs that matter
-and the expected results visible in the test. Put shared fictional data and MSW handlers in
-fixtures such as `frontend/tests/planFixtures.ts`.
+and the expected results visible in the test. Keep MSW handlers and test data separate from drivers.
 
 ```ts
 import * as PlanDriver from "./planDriver";
+import { createBillDraft, createIncomeSectionDraft } from "./planFixtures";
 
 test("a paid bill saves an explicit zero remaining", async () => {
-  const { user, saves, addBill } = await PlanDriver.open("bills", { income: none });
-  const bill = await addBill(internet);
+  const { user, saves, addBill } = await PlanDriver.open("bills", {
+    income: createIncomeSectionDraft(),
+  });
+  const bill = await addBill(createBillDraft());
   await user.type(bill.getByLabelText(/Remaining/), "0");
   await user.click(PlanDriver.button("Continue"));
   expect(await screen.findByRole("heading", { name: "Recurring expenses" })).toBeVisible();
   expect(saves.at(-1)?.draft.bills?.rows?.[0].remaining).toBe("0");
 });
+```
+
+### Frontend test data factories
+
+Use `create<TypeName>(overrides: Partial<TypeName> = {}): TypeName` for reusable frontend
+fixtures. Import the type from the generated API when available. See `frontend/tests/planFixtures.ts`.
+
+- Return valid, deterministic fictional defaults. Create fresh nested objects and arrays on every call.
+- Spread `...overrides` last. Overrides replace whole fields. Compose nested factories instead of deep merging.
+- Set only scenario-specific values in the test. Give multiple records distinct, explicit IDs and use
+  those IDs when linking them. Keep expected values independent of the factory.
+
+```ts
+const tv = createServiceDraft();
+const paidTv = createServiceDraft({ remaining: "0" });
 ```
 
 ### Playwright journeys

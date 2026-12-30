@@ -3,13 +3,20 @@ import { HttpResponse, http } from "msw";
 import { expect, test } from "vitest";
 import type { ReviewIssue } from "../src/api/generated";
 import * as FinishDriver from "./finishDriver";
-import { installReview, nest, transfer } from "./finishFixtures";
+import {
+  createContributionDraft,
+  createSavingsAccountDraft,
+  createSavingsSectionDraft,
+  installReview,
+} from "./finishFixtures";
 import * as PlanDriver from "./planDriver";
-import { bank, none } from "./planFixtures";
+import { createAccountDraft } from "./planFixtures";
 import { server } from "./server";
 
 test("listed savings balances require confirmation", async () => {
-  const { user } = await FinishDriver.openSavings({ accounts: [bank, nest] });
+  const { user } = await FinishDriver.openSavings({
+    accounts: [createAccountDraft(), createSavingsAccountDraft()],
+  });
   expect(screen.getByText(/Nest · \$1,200.00/)).toBeVisible();
   await user.click(PlanDriver.button("Continue"));
   expect(screen.getByLabelText("Existing savings")).toHaveFocus();
@@ -17,17 +24,17 @@ test("listed savings balances require confirmation", async () => {
 
 test("the amount left to transfer cannot exceed the contribution", async () => {
   const { user, addContribution } = await FinishDriver.openSavings({
-    accounts: [bank, nest],
-    savings: { ...none, existing: "listed", reserve: "0" },
+    accounts: [createAccountDraft(), createSavingsAccountDraft()],
+    savings: createSavingsSectionDraft({ existing: "listed" }),
   });
-  const row = await addContribution({ ...transfer, amount: "200", remaining: "201" });
+  const row = await addContribution(createContributionDraft({ amount: "200", remaining: "201" }));
   await user.click(PlanDriver.button("Continue"));
   expect(row.getByLabelText(/Still to transfer/)).toHaveFocus();
 });
 
 test("an unfinished cash reserve blocks review", async () => {
   const { user, saves } = await FinishDriver.openSavings({
-    savings: { ...none, existing: "none", reserve: "3." },
+    savings: createSavingsSectionDraft({ reserve: "3." }),
   });
   await user.click(PlanDriver.button("Continue"));
   expect(screen.getByLabelText(/Cash reserve/)).toHaveFocus();
@@ -36,10 +43,10 @@ test("an unfinished cash reserve blocks review", async () => {
 
 test("resuming preserves an unfinished reserve and a fully transferred contribution", async () => {
   const { user, saves, addContribution, saveAndResume } = await FinishDriver.openSavings({
-    accounts: [bank, nest],
+    accounts: [createAccountDraft(), createSavingsAccountDraft()],
   });
   await user.selectOptions(screen.getByLabelText("Existing savings"), "listed");
-  await addContribution(transfer);
+  await addContribution(createContributionDraft({ remaining: "0" }));
   await user.type(screen.getByLabelText(/Cash reserve/), "3.");
   await saveAndResume();
   expect(screen.getByLabelText(/Cash reserve/)).toHaveValue("3.");
@@ -127,7 +134,7 @@ test("a review error returns to the first invalid page and focuses its field", a
       } satisfies ReviewIssue),
     ),
   );
-  await PlanDriver.open("review", { accounts: [{ ...bank, balance: "2." }] });
+  await PlanDriver.open("review", { accounts: [createAccountDraft({ balance: "2." })] });
   const balance = await screen.findByLabelText(/Opening balance/);
   await waitFor(() => expect(balance).toHaveFocus());
   expect(balance).toHaveValue("2.");
