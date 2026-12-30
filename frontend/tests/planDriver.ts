@@ -26,10 +26,10 @@ export async function open(page: OnboardingState["page"], draft: Partial<Onboard
   const { user } = renderPage("/#setup");
   await screen.findByRole("button", { name: "Save and exit" });
 
-  /** Reopen the saved draft through the dashboard's resume link. */
+  /** Reopen the saved draft from welcome. */
   async function saveAndResume() {
     await user.click(button("Save and exit"));
-    await user.click(await screen.findByRole("link", { name: "Resume setup" }));
+    await user.click(await screen.findByRole("button", { name: "Resume setup" }));
     await screen.findByRole("button", { name: "Save and exit" });
   }
 

@@ -36,10 +36,12 @@ export default function Wizard({
   initial,
   guard,
   onFinish,
+  onExit,
 }: {
   initial: OnboardingState;
   guard: RefObject<(() => void) | null>;
   onFinish: (plan: FinishedPlan) => void;
+  onExit: () => void;
 }) {
   const {
     form,
@@ -56,7 +58,7 @@ export default function Wizard({
     dirty,
     status,
     error,
-  } = useWizard(initial, guard, onFinish);
+  } = useWizard(initial, guard, onFinish, onExit);
 
   return (
     <main className="mx-auto max-w-[1100px] space-y-5 px-3 py-5 sm:px-8">

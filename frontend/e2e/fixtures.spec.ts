@@ -8,8 +8,7 @@ test.describe("empty database", () => {
 
   test("starts without spending or saved plans and accepts a first save", async ({ page }) => {
     await page.goto("/");
-    const overview = page.getByRole("tabpanel", { name: "Overview" });
-    await expect(overview).toContainText("No entries to show.");
+    await expect(page.getByRole("heading", { name: "Welcome to FiscalFreak" })).toBeVisible();
 
     const dashboard: Dashboard = await page.evaluate(() =>
       fetch("/api/dashboard").then((r) => r.json()),

@@ -9,7 +9,7 @@ test("browser Back and attempted dashboard navigation preserve edits until save 
   const wizard = new Wizard(page);
   const month = "2027-03";
 
-  await wizard.startFromOverview();
+  await wizard.startFromWelcome({ withHistory: true });
   await wizard.firstMonth.fill(month);
   await expect(page.getByText("Unsaved edits")).toBeVisible();
 
@@ -34,6 +34,8 @@ test("save and resume a household and its cash account on a narrow screen", asyn
   await page.setViewportSize(viewport);
   await wizard.addCashAccount(account);
   await wizard.saveAndResume({ reload: true });
+  await expect(wizard.openingBalance).toHaveValue(account.openingBalance);
+  await wizard.tryOpeningMonthly();
   await expect(wizard.openingBalance).toHaveValue(account.openingBalance);
 
   await wizard.finishBalance({ amount: "3.50", date: "2027-03-10" });
