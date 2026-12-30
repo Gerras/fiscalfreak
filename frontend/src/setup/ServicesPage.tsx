@@ -142,7 +142,7 @@ export const ServicesPage = withFieldGroup({
                             </div>
                           )}
                           <CostFields
-                            key={row}
+                            key={`${row}-${service.paymentId}`}
                             statement={false}
                             awaiting={false}
                             form={group}

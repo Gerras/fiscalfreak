@@ -3,6 +3,7 @@ import { rowValidators } from "../forms/drafts";
 import { withFieldGroup } from "../forms/form";
 import { AccountOptions } from "./CostFields";
 import { dueError, planAmount, remainingError } from "./planDraft";
+import { billingRange } from "./planValues";
 
 /** Start a transfer with a stable identity and no implied amount or payment status. */
 export function newContribution(): ContributionDraft {
@@ -42,7 +43,13 @@ export const ContributionFields = withFieldGroup({
           name="due"
           validators={rowValidators(({ value }) => dueError(value, "monthly", firstMonth))}
         >
-          {(field) => <field.DateField label="Transfer date" maxLength={16} />}
+          {(field) => (
+            <field.DateField
+              label="Transfer date"
+              bounds={billingRange("monthly", firstMonth)}
+              maxLength={16}
+            />
+          )}
         </group.AppField>
         <group.AppField
           name="sourceId"

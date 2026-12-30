@@ -85,8 +85,8 @@ export const BillsPage = withFieldGroup({
               return (
                 <div className="space-y-4">
                   <p className="text-sm text-muted">
-                    Enter the full bill, even if you’ve paid some or all of it. For a shared
-                    statement, select all the cards it covers.
+                    Enter the full bill. Your payment status tells us how much to set aside. No
+                    money moves here. For a shared statement, select all the cards it covers.
                   </p>
                   <PlanRows
                     section={section}

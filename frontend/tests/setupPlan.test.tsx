@@ -81,7 +81,7 @@ test("Continue focuses an impossible biweekly payday", async () => {
     }),
   });
   await user.click(PlanDriver.button("Continue"));
-  expect(screen.getByLabelText(/One actual payday/)).toHaveFocus();
+  expect(screen.getByLabelText(/One scheduled payday/)).toHaveFocus();
 });
 
 test("switching pay schedules clears old dates and preserves the source ID", async () => {
@@ -91,7 +91,7 @@ test("switching pay schedules clears old dates and preserves the source ID", asy
   });
   const schedule = screen.getByLabelText("Pay schedule");
   await user.selectOptions(schedule, "biweekly");
-  await user.type(screen.getByLabelText(/One actual payday/), "2027-03-12");
+  await user.type(screen.getByLabelText(/One scheduled payday/), "2027-03-12");
   await user.selectOptions(schedule, "irregular");
   await user.click(PlanDriver.button("Continue"));
   expect(await screen.findByRole("heading", { name: "Bills and obligations" })).toBeVisible();
@@ -108,6 +108,7 @@ test("switching pay schedules clears old dates and preserves the source ID", asy
 test("the remaining bill amount cannot exceed the planned amount", async () => {
   const { user, addBill } = await PlanDriver.open("bills", { income: createIncomeSectionDraft() });
   const bill = await addBill(createBillDraft({ amount: "80" }));
+  await user.click(bill.getByRole("radio", { name: "Partly paid" }));
   const remaining = bill.getByLabelText(/Still to pay/);
   await user.type(remaining, "81");
   await user.click(PlanDriver.button("Continue"));
@@ -119,7 +120,7 @@ test("a paid bill saves an explicit zero remaining", async () => {
     income: createIncomeSectionDraft(),
   });
   const bill = await addBill(createBillDraft());
-  await user.type(bill.getByLabelText(/Still to pay/), "0");
+  await user.click(bill.getByRole("radio", { name: "Paid" }));
   await user.click(PlanDriver.button("Continue"));
   expect(await screen.findByRole("heading", { name: "Recurring expenses" })).toBeVisible();
   expect(saves.at(-1)?.draft.bills?.rows?.[0].remaining).toBe("0");

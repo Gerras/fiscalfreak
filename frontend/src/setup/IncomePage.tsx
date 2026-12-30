@@ -3,8 +3,10 @@ import { rowValidators } from "../forms/drafts";
 import { withFieldGroup } from "../forms/form";
 import { IncomeSourceFields } from "../forms/IncomeFields";
 import { monthLabel } from "../utils";
+import { PayDayOptions, PayPreview, WeekdayOptions } from "./PaySchedule";
 import { PlanRows } from "./PlanRows";
 import { type PlanSection, payDayError, paydayError } from "./planDraft";
+import { billingRange } from "./planValues";
 
 /** Start a source with its own schedule and stable identity. */
 function newIncome(): IncomeDraft {
@@ -59,7 +61,11 @@ const Schedule = withFieldGroup({
               return (
                 <>
                   <group.AppField name={`${row}.day`} validators={rowValidators(payDayError)}>
-                    {(field) => <field.TextField label="Pay day (1–31)" maxLength={8} />}
+                    {(field) => (
+                      <field.SelectField label="Pay day (1–31)">
+                        <PayDayOptions value={field.state.value} />
+                      </field.SelectField>
+                    )}
                   </group.AppField>
                   {frequency === "twice-monthly" && (
                     <group.AppField
@@ -75,7 +81,11 @@ const Schedule = withFieldGroup({
                         onChangeListenTo: [`${row}.day`],
                       }}
                     >
-                      {(field) => <field.TextField label="Second pay day (1–31)" maxLength={8} />}
+                      {(field) => (
+                        <field.SelectField label="Second pay day (1–31)">
+                          <PayDayOptions value={field.state.value} />
+                        </field.SelectField>
+                      )}
                     </group.AppField>
                   )}
                 </>
@@ -86,25 +96,36 @@ const Schedule = withFieldGroup({
                 name={`${row}.payday`}
                 validators={rowValidators(({ value }) => paydayError(value, frequency, firstMonth))}
               >
-                {(field) => (
-                  <div className="space-y-1">
-                    <field.DateField
-                      label={
-                        frequency === "irregular"
-                          ? "Expected payday (optional)"
-                          : "One actual payday"
-                      }
-                      maxLength={16}
-                    />
-                    {frequency !== "irregular" && (
-                      <p className="text-sm text-muted">
-                        Enter any past or upcoming payday. We use that date and a{" "}
-                        {frequency === "weekly" ? 7 : 14}-day interval to find all your paydays in{" "}
-                        {monthLabel(firstMonth)}.
-                      </p>
-                    )}
-                  </div>
-                )}
+                {(field) =>
+                  frequency === "weekly" ? (
+                    <field.SelectField label="Which weekday are you paid?">
+                      <WeekdayOptions month={firstMonth} value={field.state.value} />
+                    </field.SelectField>
+                  ) : (
+                    <div className="space-y-1">
+                      <field.DateField
+                        label={
+                          frequency === "irregular"
+                            ? "Expected payday (optional)"
+                            : "One scheduled payday"
+                        }
+                        initialMonth={firstMonth}
+                        bounds={
+                          frequency === "irregular"
+                            ? billingRange("monthly", firstMonth)
+                            : undefined
+                        }
+                        maxLength={16}
+                      />
+                      {frequency !== "irregular" && (
+                        <p className="text-sm text-muted">
+                          Choose one regular payday so we know which weeks you get paid. We’ll use
+                          that weekday every other week.
+                        </p>
+                      )}
+                    </div>
+                  )
+                }
               </group.AppField>
             );
           }}
@@ -126,7 +147,8 @@ export const IncomePage = withFieldGroup({
             <div className="space-y-4">
               <p className="text-sm text-muted">
                 Enter take-home pay per deposit. For irregular income, estimate the total for{" "}
-                {monthLabel(firstMonth)}. Use day 31 for the last day of the month.
+                {monthLabel(firstMonth)}. Choose Twice monthly if you’re paid on two fixed dates
+                each month.
               </p>
               <PlanRows
                 section={section}
@@ -155,6 +177,7 @@ export const IncomePage = withFieldGroup({
                       index={index}
                       firstMonth={firstMonth}
                     />
+                    <PayPreview source={source} month={firstMonth} />
                   </div>
                 )}
               </PlanRows>

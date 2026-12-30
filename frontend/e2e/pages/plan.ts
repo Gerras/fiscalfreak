@@ -40,8 +40,8 @@ export class Plan {
       await this.page.getByLabel("Take-home pay").fill(amount);
       await this.page.getByLabel("Deposit account").selectOption({ label: "Everyday" });
       await this.page.getByLabel("Pay schedule").selectOption({ label: "Twice monthly" });
-      await this.page.getByLabel(/^Pay day/).fill("15");
-      await this.page.getByLabel("Second pay day").fill("31");
+      await this.page.getByLabel(/^Pay day/).selectOption("15");
+      await this.page.getByLabel("Second pay day").selectOption("31");
       await this.next();
       await expect(this.page.getByRole("heading", { name: "Bills and obligations" })).toBeVisible();
     });
@@ -62,7 +62,7 @@ export class Plan {
         await row.getByLabel("Frequency").selectOption({ label: "Monthly" });
         await row.getByLabel("Full amount (CAD)").fill(bill.amount);
         await row.getByLabel("Due date").fill(bill.due);
-        await row.getByLabel("Still to pay (CAD)").fill(bill.amount);
+        await row.getByRole("radio", { name: "Unpaid" }).check();
       }
       await this.page.getByRole("button", { name: "Add statement for Maple Visa" }).click();
       const card = this.page.getByRole("group", { name: "Bill 3" });
@@ -99,7 +99,8 @@ export class Plan {
       await this.page.getByLabel("What are you saving for?").fill("Emergency fund");
       await this.page.getByLabel("From account").selectOption({ label: "Everyday" });
       await this.page.getByLabel("To account").selectOption({ label: "Rainy day" });
-      await this.page.getByLabel("Transfer date").fill("2027-03-20");
+      await this.page.getByRole("button", { name: "Open calendar" }).click();
+      await this.page.getByRole("button", { name: "March 20, 2027" }).click();
       await this.page.getByLabel("Cash reserve").fill(reserve);
       await this.submitTransfer(contribution);
     });

@@ -28,6 +28,9 @@ export function paydayError(
   frequency: IncomeDraft["frequency"],
   firstMonth: string,
 ) {
+  if (frequency === "weekly" && requiredDate({ value })) {
+    return "Choose the weekday you get paid.";
+  }
   if (frequency === "irregular") {
     if (!value) {
       return;
@@ -39,14 +42,28 @@ export function paydayError(
   return requiredDate({ value });
 }
 
+/** Share the same inclusive calendar months across the picker and typed-date validation. */
+export function billingRange(frequency: BillDraft["frequency"], firstMonth: string) {
+  if (requiredDate({ value: `${firstMonth}-01` })) {
+    return;
+  }
+  const end = new Date(`${firstMonth}-01`);
+  end.setUTCMonth(end.getUTCMonth() + (frequency ? frequencyMonths[frequency] : 1), 0);
+  return {
+    first: firstMonth,
+    last: end.getUTCFullYear() > 9999 ? "9999-12" : end.toISOString().slice(0, 7),
+  };
+}
+
 /** Show the first billing cycle as calendar dates, independent of today's date. */
 export function dueWindow(frequency: BillDraft["frequency"], firstMonth: string) {
-  const start = new Date(`${firstMonth}-01T00:00:00Z`);
-  if (!Number.isFinite(start.getTime())) {
+  const range = billingRange(frequency, firstMonth);
+  if (!range) {
     return "the first billing period";
   }
-  const end = new Date(start);
-  end.setUTCMonth(start.getUTCMonth() + (frequency ? frequencyMonths[frequency] : 1), 0);
+  const start = new Date(`${range.first}-01`);
+  const end = new Date(`${range.last}-01`);
+  end.setUTCMonth(end.getUTCMonth() + 1, 0);
   const display = new Intl.DateTimeFormat("en-CA", {
     month: "short",
     day: "numeric",
@@ -62,12 +79,9 @@ export function dueError(value: string, frequency: BillDraft["frequency"], first
   if (error) {
     return error;
   }
-  const months = frequency ? frequencyMonths[frequency] : 1;
-  const offset =
-    (Number(value.slice(0, 4)) - Number(firstMonth.slice(0, 4))) * 12 +
-    Number(value.slice(5, 7)) -
-    Number(firstMonth.slice(5, 7));
-  if (offset < 0 || offset >= months) {
+  const range = billingRange(frequency, firstMonth);
+  const month = value.slice(0, 7);
+  if (!range || month < range.first || month > range.last) {
     return `Enter a date from ${dueWindow(frequency, firstMonth)}. A past date is fine.`;
   }
 }

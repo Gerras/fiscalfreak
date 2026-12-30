@@ -41,7 +41,7 @@ export const HouseholdFields = withFieldGroup({
         <p className="rounded-lg bg-paper px-3 py-2 text-sm">Canadian dollar (CAD)</p>
       </div>
       <group.AppField name="firstMonth" validators={{ onChange: planningMonth }}>
-        {(field) => <field.TextField label="First planning month (YYYY-MM)" maxLength={16} />}
+        {(field) => <field.DateField monthOnly label="First planning month" maxLength={16} />}
       </group.AppField>
       <fieldset className="grid min-w-0 gap-2 rounded-xl border border-line p-4 sm:col-span-2">
         <legend className="px-1 font-medium">How should we group spending?</legend>

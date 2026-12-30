@@ -1,8 +1,9 @@
 import type { AccountDraft, BillDraft } from "../api/generated";
 import { requiredDate, rowValidators } from "../forms/drafts";
 import { withFieldGroup } from "../forms/form";
+import { PaymentStatus } from "./PaymentStatus";
 import { dueError, planAmount, remainingError } from "./planDraft";
-import { dueWindow } from "./planValues";
+import { billingRange, dueWindow } from "./planValues";
 
 export const emptyCost = {
   amount: "",
@@ -90,23 +91,24 @@ export const CostFields = withFieldGroup({
             }}
           >
             {(field) => (
-              <div className="space-y-1">
-                <field.DateField
-                  label={awaiting ? "Due date (optional)" : "Due date"}
-                  maxLength={16}
-                />
-                <group.Subscribe selector={(state) => state.values?.frequency}>
-                  {(frequency) =>
-                    (statement || frequency) && (
+              <group.Subscribe selector={(state) => state.values?.frequency}>
+                {(frequency) => (
+                  <div className="space-y-1">
+                    <field.DateField
+                      label={awaiting ? "Due date (optional)" : "Due date"}
+                      bounds={billingRange(frequency, firstMonth)}
+                      maxLength={16}
+                    />
+                    {(statement || frequency) && (
                       <p className="text-sm text-muted">
                         {dueWindow(frequency, firstMonth)}. A past date is fine.
                         {frequency === "monthly" &&
                           " Use Carry forward in Monthly to reuse the amount in later months."}
                       </p>
-                    )
-                  }
-                </group.Subscribe>
-              </div>
+                    )}
+                  </div>
+                )}
+              </group.Subscribe>
             )}
           </group.AppField>
           {!awaiting && (
@@ -123,13 +125,19 @@ export const CostFields = withFieldGroup({
                     }}
                   >
                     {(field) => (
-                      <div className="space-y-1">
-                        <field.CadField label="Still to pay" maxLength={64} />
-                        <p className="text-sm text-muted">
-                          Enter the unpaid part. For an $80 bill with $30 paid, enter $50. Enter 0
-                          if paid in full.
-                        </p>
-                      </div>
+                      <group.Subscribe selector={(state) => state.values ?? emptyCost}>
+                        {({ amount, frequency }) => (
+                          <PaymentStatus
+                            key={frequency}
+                            amount={amount}
+                            remaining={field.state.value}
+                            invalid={field.state.meta.errors.length > 0}
+                            change={field.handleChange}
+                          >
+                            <field.CadField label="Still to pay" maxLength={64} />
+                          </PaymentStatus>
+                        )}
+                      </group.Subscribe>
                     )}
                   </group.AppField>
                 )

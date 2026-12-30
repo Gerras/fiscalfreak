@@ -2,6 +2,7 @@ import { createFormHook, createFormHookContexts } from "@tanstack/react-form";
 import { type ReactNode, useId } from "react";
 import { inputClass, Select } from "../components/ui";
 import { BalanceInput } from "./BalanceInput";
+import { Calendar, type CalendarOptions } from "./Calendar";
 
 const { formContext, fieldContext, useFieldContext } = createFormHookContexts();
 
@@ -111,9 +112,37 @@ function CadField({
   return <TextField label={`${label} (CAD)`} decimal error={error} maxLength={maxLength} />;
 }
 
-/** Keep partial and invalid calendar dates editable in ISO format. */
-function DateField({ label, maxLength }: { label: string; maxLength?: number }) {
-  return <TextField label={`${label} (YYYY-MM-DD)`} maxLength={maxLength} />;
+/** Let users pick a date or keep an unfinished ISO value in their saved draft. */
+function DateField({
+  label,
+  maxLength,
+  ...options
+}: CalendarOptions & { label: string; maxLength?: number }) {
+  const { field, control, error } = useControl<string>();
+  const labelId = `${control.id}-label`;
+  return (
+    <div className="grid min-w-0 gap-1">
+      <label id={labelId} htmlFor={control.id} className="text-sm font-medium">
+        {label} ({options.monthOnly ? "YYYY-MM" : "YYYY-MM-DD"})
+      </label>
+      <div className="relative">
+        <input
+          {...control}
+          className={`${inputClass} w-full pr-10`}
+          maxLength={maxLength}
+          value={field.state.value}
+          onChange={(event) => field.handleChange(event.currentTarget.value)}
+        />
+        <Calendar
+          {...options}
+          labelId={labelId}
+          value={field.state.value}
+          choose={field.handleChange}
+        />
+      </div>
+      <ErrorMessage id={control.id} error={error} />
+    </div>
+  );
 }
 
 /** Use the option's stable ID as the selected value. */
