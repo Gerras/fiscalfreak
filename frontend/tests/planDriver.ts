@@ -21,10 +21,7 @@ export function addedRow(name: RegExp) {
 }
 
 /** Start on a saved page and record each draft submitted to the server. */
-export async function openPlan(
-  page: OnboardingState["page"],
-  draft: Partial<OnboardingDraft> = {},
-) {
+export async function open(page: OnboardingState["page"], draft: Partial<OnboardingDraft> = {}) {
   const saves = installDraft(page, draft);
   const { user } = renderPage("/#setup");
   await screen.findByRole("button", { name: "Save and exit" });
