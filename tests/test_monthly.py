@@ -143,6 +143,7 @@ def test_imports_use_saved_account_mapping_and_keep_archived_evidence(migrated_d
     statements.mkdir()
     (statements / "test.pdf").touch()
     with patch("pypdf.PdfReader") as pdf:
+        pdf.return_value.is_encrypted = False
         pdf.return_value.pages[0].extract_text.return_value = (
             "BMO Mastercard XXXX 4567 Payment Due Date Feb 15, 2027 New Balance $30.00"
         )
@@ -151,10 +152,13 @@ def test_imports_use_saved_account_mapping_and_keep_archived_evidence(migrated_d
 
     with finance_db.transaction() as connection:
         assert planner_snapshot(connection) == snapshot
+        assert connection.exec_driver_sql(
+            "SELECT bill_id FROM statements WHERE source='test.pdf'"
+        ).scalar() == "card-bill"
     assert snapshot["balances"] == {"2027-01-03": 1000, "2027-02-10": 2000}
     assert snapshot["statements"] == [
         dict(card="Joint card", due="2027-01-15", amount=2000),
-        dict(card="Joint card", due="2027-02-15", amount=3000),
+        dict(card="Joint card", due="2027-02-15", amount=3000, billIndex=0),
     ]
 
 
