@@ -35,7 +35,7 @@ export class ImportFiles {
     await test.step("Approve the preview and check the import result", async () => {
       await expect(this.confirm).toHaveText(`Import ${count} file${count === 1 ? "" : "s"}`);
       await this.confirm.click();
-      await expect(this.page.getByRole("dialog", { name: "Import complete" })).toBeVisible();
+      await expect(this.dialog.getByRole("heading", { name: "Import complete" })).toBeVisible();
     });
   }
 }
