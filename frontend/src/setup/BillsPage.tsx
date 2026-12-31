@@ -1,3 +1,4 @@
+import { useContext } from "react";
 import type { AccountDraft, BillDraft } from "../api/generated";
 import { Button } from "../components/ui";
 import { rowValidators } from "../forms/drafts";
@@ -5,6 +6,7 @@ import { withFieldGroup } from "../forms/form";
 import { AccountOptions, CostFields, emptyCost } from "./CostFields";
 import { PlanRows } from "./PlanRows";
 import type { PlanSection } from "./planDraft";
+import { SavedPlanContext } from "./SavedPlanContext";
 
 /** Start a bill or suggest a single statement for a known card. */
 function newBill(card?: AccountDraft): BillDraft {
@@ -71,7 +73,11 @@ const StatementCards = withFieldGroup({
 export const BillsPage = withFieldGroup({
   defaultValues: { answer: "", rows: [] } as PlanSection<BillDraft>,
   props: { accounts: [] as AccountDraft[], firstMonth: "" },
-  render: ({ group, accounts, firstMonth }) => {
+  /** Keep saved bills in their original positions for Monthly history. */
+  render: function BillsForm({ group, accounts, firstMonth }) {
+    const saved = useContext(SavedPlanContext);
+    /** Only unsaved bills can be removed or moved past another new bill. */
+    const isNew = (bill: BillDraft) => !saved?.bills.rows.some((row) => row.id === bill.id);
     const funding = accounts.filter((account) => account.kind !== "card");
     const cards = accounts.filter((account) => account.kind === "card");
     return (
@@ -79,9 +85,11 @@ export const BillsPage = withFieldGroup({
         {(rows) => (
           <group.Subscribe selector={(state) => state.values}>
             {(section) => {
-              const available = cards.filter(
-                (card) => !section.rows.some((bill) => bill.cardIds.includes(card.id)),
-              );
+              const available = saved
+                ? []
+                : cards.filter(
+                    (card) => !section.rows.some((bill) => bill.cardIds.includes(card.id)),
+                  );
               return (
                 <div className="space-y-4">
                   <p className="text-sm text-muted">
@@ -92,6 +100,11 @@ export const BillsPage = withFieldGroup({
                     For a mortgage, choose Every two weeks for alternating weeks or Twice monthly
                     for two fixed dates.
                   </p>
+                  {saved && saved.bills.rows.length > 0 && (
+                    <p className="text-sm text-muted">
+                      New bills follow saved bills to preserve payment history.
+                    </p>
+                  )}
                   <PlanRows
                     section={section}
                     label="Bill"
@@ -99,6 +112,8 @@ export const BillsPage = withFieldGroup({
                     add={() => rows.pushValue(newBill())}
                     remove={(index) => void rows.removeValue(index)}
                     moveUp={(index) => rows.swapValues(index - 1, index)}
+                    canRemove={saved ? isNew : undefined}
+                    canMove={saved ? isNew : undefined}
                     changeAnswer={(value) => group.setFieldValue("answer", value)}
                     suggestions={available.map((card) => (
                       <Button

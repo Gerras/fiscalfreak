@@ -15,6 +15,8 @@ export function PlanRows<T extends { id: string }>({
   changeAnswer,
   children,
   suggestions,
+  canRemove,
+  canMove,
 }: {
   section: PlanSection<T>;
   label: string;
@@ -25,6 +27,8 @@ export function PlanRows<T extends { id: string }>({
   changeAnswer: (answer: PlanSection<T>["answer"]) => void;
   children: (row: T, index: number) => ReactNode;
   suggestions?: ReactNode;
+  canRemove?: (row: T) => boolean;
+  canMove?: (row: T) => boolean;
 }) {
   const { rows, answer } = section;
   return (
@@ -36,19 +40,23 @@ export function PlanRows<T extends { id: string }>({
           </legend>
           {children(row, index)}
           <div className="flex flex-wrap gap-2">
-            <Button disabled={index === 0} onClick={() => moveUp(index)}>
-              Move up
-            </Button>
-            <Button
-              onClick={() => {
-                remove(index);
-                if (rows.length === 1) {
-                  changeAnswer("");
-                }
-              }}
-            >
-              Remove
-            </Button>
+            {(!canMove || (index > 0 && canMove(row) && canMove(rows[index - 1]))) && (
+              <Button disabled={index === 0} onClick={() => moveUp(index)}>
+                Move up
+              </Button>
+            )}
+            {(!canRemove || canRemove(row)) && (
+              <Button
+                onClick={() => {
+                  remove(index);
+                  if (rows.length === 1) {
+                    changeAnswer("");
+                  }
+                }}
+              >
+                Remove
+              </Button>
+            )}
           </div>
         </fieldset>
       ))}
