@@ -11,13 +11,14 @@ from fastapi.staticfiles import StaticFiles
 import finance_db
 from analyze import cents, csv_text, read_report, read_spending
 from monthly import planner_snapshot
+from .demo import demo_report
 from .finish import finish_plan, review_plan
 from .local_docs import install_docs
 from .onboarding import read_onboarding, save_draft
 from .settings_plan import read_settings, save_settings
 from .table_queries import review_page, spending_summary, transaction_page
 from .schemas import (
-    ApiError, Dashboard, DraftUpdate, MonthlyData, MonthlyPlan, MonthlyUpdate, OnboardingState,
+    ApiError, Dashboard, DemoDashboard, DraftUpdate, MonthlyData, MonthlyPlan, MonthlyUpdate, OnboardingState,
     FinishedPlan, FinishRequest, OnboardingReview, ReviewIssue, Revision, SavingsData,
     ReviewPage, ReviewQuery, SpendingFilters, SpendingReport, SpendingSummary, SpendingTransaction,
     SettingsPlan, SettingsUpdate, TransactionPage, TransactionQuery,
@@ -124,10 +125,20 @@ def dashboard() -> Dashboard:
     """Read the selected report range, including estimated cycles and pending policy."""
     with finance_db.session() as db:
         report, _, _ = read_report(db)
+    return Dashboard.model_validate(api_amounts(report))
+
+
+def api_amounts(report):
+    """Convert recurring rule amounts from dollars to cents for dashboard responses."""
     for item in report["forecast"]["items"]:
-        # Rule exports use dollars. All API monetary values are integer cents.
         item["amount"] = cents(item["amount"])
-    return Dashboard.model_validate(report)
+    return report
+
+
+@app.get("/api/demo/dashboard", operation_id="getDemoDashboard", responses=READ_ERRORS)
+def demo_dashboard() -> DemoDashboard:
+    """Preview fictional reports without opening a household database."""
+    return DemoDashboard.model_validate(api_amounts(demo_report()))
 
 
 @app.get("/api/spending", operation_id="getSpending", responses=READ_ERRORS)

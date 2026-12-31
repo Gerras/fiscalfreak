@@ -14,7 +14,8 @@ import {
   tableFeatures,
   useTable,
 } from "@tanstack/react-table";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { DemoMode } from "../../setup/Demo";
 import { type ReadPage, usePrintRows } from "./PrintRows";
 import type { TableState } from "./useTableState";
 
@@ -88,8 +89,9 @@ export function useDataTable<T extends RowData>({
   fixed = false,
 }: TableProps<T>) {
   const key = `fiscalfreak.table.${id}.hidden`;
+  const demo = useContext(DemoMode);
   const [hidden, setHidden] = useState(() =>
-    fixed
+    fixed || demo
       ? {}
       : readVisibility(
           key,
@@ -158,6 +160,9 @@ export function useDataTable<T extends RowData>({
     onColumnVisibilityChange: (update) => {
       const next = functionalUpdate(update, hidden);
       setHidden(next);
+      if (demo) {
+        return;
+      }
       try {
         localStorage.setItem(key, JSON.stringify(Object.keys(next).filter((id) => !next[id])));
       } catch {

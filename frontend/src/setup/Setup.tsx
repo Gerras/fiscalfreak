@@ -11,7 +11,13 @@ import { Finished } from "./ReviewPage";
 const Wizard = lazy(() => import("./Wizard"));
 
 /** Resolve household status before mounting any dashboard queries or editors. */
-export function HouseholdGate({ dashboard }: { dashboard: ReactNode }) {
+export function HouseholdGate({
+  dashboard,
+  renderDemo,
+}: {
+  dashboard: ReactNode;
+  renderDemo: (exit: () => void) => ReactNode;
+}) {
   const query = useQuery({ ...getOnboardingOptions(), refetchOnMount: "always", retry: false });
   const [finished, setFinished] = useState<FinishedPlan>();
   const guard = useRef<(() => void) | null>(null);
@@ -65,7 +71,11 @@ export function HouseholdGate({ dashboard }: { dashboard: ReactNode }) {
       </div>
     );
   }
-  return required ? <Setup initial={data} guard={guard} onFinish={setFinished} /> : dashboard;
+  return required ? (
+    <Setup initial={data} guard={guard} onFinish={setFinished} renderDemo={renderDemo} />
+  ) : (
+    dashboard
+  );
 }
 
 /** Confirm a committed plan before the user opens a dashboard section. */
@@ -89,12 +99,18 @@ function Setup({
   initial,
   guard,
   onFinish,
+  renderDemo,
 }: {
   initial: OnboardingState;
   guard: RefObject<(() => void) | null>;
   onFinish: (plan: FinishedPlan) => void;
+  renderDemo: (exit: () => void) => ReactNode;
 }) {
   const [started, start] = useState(initial.state === "draft");
+  const [demo, showDemo] = useState(false);
+  if (demo) {
+    return renderDemo(() => showDemo(false));
+  }
   if (started) {
     return (
       <Suspense
@@ -124,6 +140,9 @@ function Setup({
         <Button primary className="mt-8 min-h-12 w-full max-w-md" onClick={() => start(true)}>
           {initial.state === "draft" ? "Resume setup" : "Set up my household"}{" "}
           <ArrowRight size={18} aria-hidden />
+        </Button>
+        <Button className="mt-3 min-h-12 w-full max-w-md" onClick={() => showDemo(true)}>
+          Explore demo
         </Button>
         <p className="mt-8 text-sm text-muted">Your financial records stay on this computer.</p>
       </section>

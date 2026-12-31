@@ -29,6 +29,32 @@ test("a direct dashboard link starts a pristine household at welcome", async () 
   expect(load).not.toHaveBeenCalled();
 });
 
+test("exiting the demo returns to pristine welcome without loading household reports", async () => {
+  const load = watchDashboard();
+  const pristine = createOnboardingState({
+    state: "pristine",
+    revision: 0,
+    page: "household",
+    draft: null,
+  });
+  server.use(
+    http.get("/api/onboarding", () => HttpResponse.json(pristine)),
+    http.get("/api/demo/dashboard", () => HttpResponse.json({ ...dashboard, transactions: [] })),
+  );
+  const { user } = renderPage("/#setup");
+  await user.click(await screen.findByRole("button", { name: "Explore demo" }));
+  expect(await screen.findByRole("heading", { name: "Monthly spending" })).toBeVisible();
+  expect(screen.queryByRole("tab", { name: "Settings" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Net spending" }));
+  await user.click(screen.getByRole("button", { name: "Monthly spending columns" }));
+  await user.click(screen.getByRole("checkbox", { name: "Refunds" }));
+  expect(localStorage.getItem("fiscalfreak.table.overview.hidden")).toBeNull();
+  expect(window.location.search).toBe("");
+  await user.click(screen.getByRole("button", { name: "Exit demo" }));
+  expect(screen.getByRole("button", { name: "Set up my household" })).toBeVisible();
+  expect(load).not.toHaveBeenCalled();
+});
+
 test("a dashboard link resumes the saved page without loading reports", async () => {
   const load = watchDashboard();
   installDraft("accounts", {});

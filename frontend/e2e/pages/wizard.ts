@@ -13,6 +13,7 @@ export class Wizard {
   readonly firstMonth: Locator;
   readonly accountName: Locator;
   readonly openingBalance: Locator;
+  readonly demoTransactions: Locator;
 
   private readonly pose: Locator;
   private readonly startButton: Locator;
@@ -22,6 +23,7 @@ export class Wizard {
     this.firstMonth = page.getByLabel("First planning month");
     this.accountName = page.getByLabel("Account name");
     this.openingBalance = page.getByLabel("Opening balance");
+    this.demoTransactions = page.getByRole("table", { name: "Transactions" });
 
     this.pose = page.locator('img[src^="/assets/setup-"]');
     this.startButton = page.getByRole("button", { name: "Set up my household" });
@@ -85,6 +87,28 @@ export class Wizard {
       await this.accountName.fill(name);
       await this.page.getByLabel("Account type").selectOption({ label: "Cash" });
       await this.openingBalance.fill(openingBalance);
+    });
+  }
+
+  /** Explore a fictional spending period from the saved welcome screen. */
+  async exploreDemo() {
+    await test.step("Open the demo and drill into a month", async () => {
+      await this.page.getByRole("button", { name: "Save and exit" }).click();
+      await this.page.getByRole("button", { name: "Explore demo" }).click();
+      await expect(this.page.getByText("Demo mode")).toBeVisible();
+      await this.page
+        .getByRole("button", { name: /View spending for/ })
+        .last()
+        .click();
+    });
+  }
+
+  /** Return from the preview and resume the saved setup page. */
+  async exitDemoAndResume() {
+    await test.step("Exit demo and resume setup", async () => {
+      await this.page.getByRole("button", { name: "Exit demo" }).click();
+      await expect(this.page).toHaveURL(/#setup$/);
+      await this.page.getByRole("button", { name: "Resume setup" }).click();
     });
   }
 

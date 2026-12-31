@@ -11,7 +11,13 @@ FiscalFreak is a local household budget dashboard for Windows, macOS and Linux. 
 - **Plan payday** with separate totals for bills due by the 15th and by month-end. Set a reserve and see what remains.
 - **Give savings a job** by assigning money to goals and tracking the amount still available.
 
-The dashboard uses Canadian dollars. Try the fictional demo in a separate checkout to explore all nine tabs without importing personal data.
+The dashboard uses Canadian dollars.
+
+## Try the demo
+
+On the welcome screen, select **Explore demo** to browse fictional spending, groceries, categories and recurring budgets. Select a month in Overview to see its purchases. **Exit demo** returns you to welcome with your saved draft intact. The preview is read-only and uses the bundled examples.
+
+For a separate checkout with editable fictional records, use `python setup.py --demo`.
 
 ## Explore a month
 

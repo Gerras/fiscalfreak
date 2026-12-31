@@ -1,4 +1,5 @@
-import { useCallback, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useState, useSyncExternalStore } from "react";
+import { DemoMode } from "../../setup/Demo";
 import { pageSizes, readTableParams, type TableSort } from "./tableParams";
 
 export { pageSizes };
@@ -29,35 +30,45 @@ function readSize(key: string) {
   }
 }
 
+/** Keep preview table sizes in memory and share household preferences only in live reports. */
 export function useTableState(id: string, columns: string[], initial?: TableSort): TableState {
+  const demo = useContext(DemoMode);
   const key = `fiscalfreak.table.${id}.size`;
-  const [pageSize, changeSize] = useState<number>(() => readSize(key));
-  const search = useSyncExternalStore(subscribe, () => window.location.search);
+  const [pageSize, changeSize] = useState<number>(() => (demo ? 25 : readSize(key)));
+  const [demoSearch, setDemoSearch] = useState("");
+  const liveSearch = useSyncExternalStore(subscribe, () => window.location.search);
+  const search = demo ? demoSearch : liveSearch;
   const { page, sort } = readTableParams(search, id, columns, initial);
 
   const update = useCallback(
     (page: number, sort?: string) => {
-      const url = new URL(window.location.href);
+      const params = new URLSearchParams(demo ? demoSearch : window.location.search);
       const prefix = `t.${id}.`;
       if (page > 1) {
-        url.searchParams.set(`${prefix}page`, String(page));
+        params.set(`${prefix}page`, String(page));
       } else {
-        url.searchParams.delete(`${prefix}page`);
+        params.delete(`${prefix}page`);
       }
       if (sort !== undefined) {
         if (sort) {
-          url.searchParams.set(`${prefix}sort`, sort);
+          params.set(`${prefix}sort`, sort);
         } else {
-          url.searchParams.delete(`${prefix}sort`);
+          params.delete(`${prefix}sort`);
         }
       }
+      if (demo) {
+        setDemoSearch(params.toString());
+        return;
+      }
+      const url = new URL(window.location.href);
+      url.search = params.toString();
       if (url.href === window.location.href) {
         return;
       }
       window.history.replaceState(window.history.state, "", url);
       window.dispatchEvent(new Event("tablechange"));
     },
-    [id],
+    [demo, demoSearch, id],
   );
 
   const setPage = useCallback((page: number) => update(page), [update]);
@@ -74,13 +85,16 @@ export function useTableState(id: string, columns: string[], initial?: TableSort
       }
       changeSize(size);
       update(1);
+      if (demo) {
+        return;
+      }
       try {
         localStorage.setItem(key, String(size));
       } catch {
         /* Storage may be unavailable. */
       }
     },
-    [key, update],
+    [demo, key, update],
   );
   return { page, pageSize, sort, setPage, setPageSize, setSort };
 }

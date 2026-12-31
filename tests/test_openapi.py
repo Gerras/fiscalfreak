@@ -21,6 +21,7 @@ async def test_openapi_exposes_stable_operations_and_conflict_responses(open_cli
         ("/api/onboarding/review", "getOnboardingReview"),
         ("/api/settings/plan", "getSettingsPlan"),
         ("/api/dashboard", "getDashboard"),
+        ("/api/demo/dashboard", "getDemoDashboard"),
         ("/api/spending", "getSpending"),
         ("/api/spending/transactions", "getTransactions"),
         ("/api/spending/summary", "getSpendingSummary"),

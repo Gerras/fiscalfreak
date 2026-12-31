@@ -1,36 +1,34 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  CalendarDays,
-  CircleDollarSign,
-  ClipboardList,
-  ShoppingBasket,
-  Wallet,
-} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { Dashboard } from "./api/generated";
+import type { Dashboard, SpendingTransaction } from "./api/generated";
 import { getDashboardOptions } from "./api/generated/@tanstack/react-query.gen";
-import { Brand } from "./components/Brand";
 import { DashboardTabs } from "./components/DashboardTabs";
+import { DashboardLayout, SummaryCards } from "./components/SummaryCards";
 import { clearTableParams } from "./components/table/tableParams";
-import { Alert, StatCard, StatGrid } from "./components/ui";
+import { Alert } from "./components/ui";
+import { DemoSpending } from "./pages/DemoSpending";
 import { Monthly } from "./pages/Monthly";
 import { Actuals, Recurring } from "./pages/Recurring";
 import { Categories, Groceries, Overview } from "./pages/Reports";
 import { Review } from "./pages/Review";
 import { Savings } from "./pages/Savings";
-import { Spending, SpendingSummary, useSpending } from "./pages/Spending";
+import { LiveSpending, Spending, type SpendingState, SpendingSummary } from "./pages/Spending";
 import { spendingLink } from "./pages/urlFilters";
 import { Settings } from "./settings/Settings";
+import { Demo } from "./setup/Demo";
 import { HouseholdGate } from "./setup/Setup";
-import { money, monthLabel } from "./utils";
 
-const tabs = [
+const reportTabs = [
   ["overview", "Overview"],
   ["spending", "Spending"],
   ["categories", "Categories"],
   ["groceries", "Groceries"],
   ["budget", "Recurring budget"],
   ["actuals", "Actuals vs budget"],
+] as const;
+
+const tabs = [
+  ...reportTabs,
   ["monthly", "Monthly"],
   ["savings", "Savings & Investments"],
   ["review", "Review"],
@@ -41,51 +39,17 @@ function currentTab() {
   return tabs.find(([id]) => window.location.hash === `#${id}`)?.[0] ?? "overview";
 }
 
-function SummaryCards({ data }: { data: Dashboard }) {
-  const latest = Object.keys(data.periods).sort().at(-1);
-  const period = latest ? data.periods[latest] : undefined;
-  const label = latest
-    ? monthLabel(latest) + (period?.complete ? "" : " · Partial")
-    : "No transactions";
-  return (
-    <StatGrid>
-      <StatCard
-        title="Net spending"
-        tone="featured"
-        icon={CircleDollarSign}
-        value={money(period?.total ?? 0)}
-        detail={label}
-      />
-      <StatCard
-        title="Groceries"
-        icon={ShoppingBasket}
-        value={money(period?.categories.Groceries ?? 0)}
-        detail={label}
-      />
-      <StatCard
-        title="Recurring budget"
-        tone="budget"
-        icon={Wallet}
-        value={money(data.forecast.monthly_equivalent)}
-        detail="Monthly equivalent"
-      />
-      <StatCard
-        title="Review queue"
-        tone="review"
-        icon={ClipboardList}
-        value={String(data.review_count)}
-        detail={data.review_count === 1 ? "Flagged transaction" : "Flagged transactions"}
-      />
-    </StatGrid>
-  );
-}
-
-/** Keep dashboard editors mounted while navigating between tabs. */
-function DashboardView({ data }: { data: Dashboard }) {
-  const [selected, select] = useState(currentTab);
-  const spending = useSpending(data, selected === "spending");
+/** Use local navigation and only read-only report tabs during the setup preview. */
+function DashboardView({ data, preview }: { data: Dashboard; preview?: SpendingTransaction[] }) {
+  const [selected, select] = useState(preview ? "overview" : currentTab);
+  const months = Object.keys(data.periods).sort();
+  const [demoMonth, chooseMonth] = useState(months.at(-1) ?? "");
+  const visibleTabs = preview ? reportTabs : tabs;
   const navigation = useRef<HTMLElement>(null);
   useEffect(() => {
+    if (preview) {
+      return;
+    }
     const change = () => select(currentTab());
     window.addEventListener("hashchange", change);
     window.addEventListener("popstate", change);
@@ -93,10 +57,16 @@ function DashboardView({ data }: { data: Dashboard }) {
       window.removeEventListener("hashchange", change);
       window.removeEventListener("popstate", change);
     };
-  }, []);
+  }, [preview]);
 
+  /** Keep demo tab changes inside setup, including Overview drill-downs. */
   function selectTab(id: string, month?: string) {
-    if (window.location.hash !== `#${id}`) {
+    if (preview) {
+      if (month) {
+        chooseMonth(month);
+      }
+      select(visibleTabs.find(([tab]) => tab === id)?.[0] ?? "overview");
+    } else if (window.location.hash !== `#${id}`) {
       const url = new URL(month ? spendingLink(month) : window.location.href, window.location.href);
       if (selected === "budget") {
         url.searchParams.delete("status");
@@ -110,8 +80,11 @@ function DashboardView({ data }: { data: Dashboard }) {
       url.hash = id;
       window.history.pushState(null, "", url);
     }
-    select(currentTab());
-    const pinned = navigation.current?.getBoundingClientRect().top === 0;
+    if (!preview) {
+      select(currentTab());
+    }
+    const pinned =
+      (navigation.current?.getBoundingClientRect().top ?? Infinity) <= (preview ? 56 : 0);
     requestAnimationFrame(() => {
       if (month) {
         document.getElementById("tab-spending")?.focus({ preventScroll: true });
@@ -122,63 +95,100 @@ function DashboardView({ data }: { data: Dashboard }) {
     });
   }
 
-  const pages = {
-    overview: (
-      <Overview
-        data={data}
-        active={selected === "overview"}
-        openSpending={(month) => selectTab("spending", month)}
-      />
-    ),
-    spending: selected === "spending" && <Spending state={spending} />,
-    categories: <Categories data={data} />,
-    groceries: <Groceries data={data} />,
-    budget: <Recurring forecast={data.forecast} active={selected === "budget"} />,
-    actuals: <Actuals data={data} />,
-    monthly: <Monthly />,
-    savings: <Savings />,
-    review: <Review data={data} active={selected === "review"} />,
-    settings: <Settings active={selected === "settings"} />,
-  };
-
-  return (
-    <>
-      {selected === "spending" ? (
-        <SpendingSummary periods={data.periods} state={spending} />
-      ) : (
-        <SummaryCards data={data} />
-      )}
-      <nav
-        ref={navigation}
-        aria-label="Dashboard sections"
-        className="sticky top-0 z-20 rounded-xl border border-line bg-white p-1.5 shadow-xs"
-      >
-        <DashboardTabs
-          tabs={tabs}
-          selected={selected}
-          reviewCount={data.review_count}
-          onSelect={selectTab}
+  /** Render shared reports with the live spending query mounted only for a household. */
+  function sections(spending?: SpendingState) {
+    const pages = {
+      overview: (
+        <Overview
+          data={data}
+          active={selected === "overview"}
+          openSpending={(month) => selectTab("spending", month)}
         />
-      </nav>
-      {tabs.map(([id]) => (
-        <div
-          id={id}
-          key={id}
-          role="tabpanel"
-          aria-labelledby={`tab-${id}`}
-          hidden={selected !== id}
-          className="min-w-0 space-y-4 scroll-mt-20"
+      ),
+      spending:
+        selected === "spending" &&
+        (spending ? (
+          <Spending state={spending} />
+        ) : (
+          preview && (
+            <DemoSpending
+              transactions={preview}
+              months={months}
+              month={demoMonth}
+              chooseMonth={chooseMonth}
+            />
+          )
+        )),
+      categories: <Categories data={data} />,
+      groceries: <Groceries data={data} />,
+      budget: <Recurring forecast={data.forecast} active={selected === "budget"} />,
+      actuals: <Actuals data={data} />,
+      monthly: <Monthly />,
+      savings: <Savings />,
+      review: <Review data={data} active={selected === "review"} />,
+      settings: <Settings active={selected === "settings"} />,
+    };
+
+    return (
+      <>
+        {spending && selected === "spending" ? (
+          <SpendingSummary periods={data.periods} state={spending} />
+        ) : (
+          <SummaryCards data={data} month={selected === "spending" ? demoMonth : undefined} />
+        )}
+        <nav
+          ref={navigation}
+          aria-label="Dashboard sections"
+          className={`sticky ${preview ? "top-14" : "top-0"} z-20 rounded-xl border border-line bg-white p-1.5 shadow-xs`}
         >
-          {pages[id]}
-        </div>
-      ))}
-    </>
+          <DashboardTabs
+            tabs={visibleTabs}
+            selected={selected}
+            reviewCount={data.review_count}
+            onSelect={selectTab}
+          />
+        </nav>
+        {visibleTabs.map(([id]) => (
+          <div
+            id={id}
+            key={id}
+            role="tabpanel"
+            aria-labelledby={`tab-${id}`}
+            hidden={selected !== id}
+            className={`min-w-0 space-y-4 ${preview ? "scroll-mt-32" : "scroll-mt-20"}`}
+          >
+            {pages[id]}
+          </div>
+        ))}
+      </>
+    );
+  }
+
+  return preview ? (
+    sections()
+  ) : (
+    <LiveSpending data={data} active={selected === "spending"}>
+      {sections}
+    </LiveSpending>
   );
 }
 
 /** Open the dashboard only after the household meets the setup requirements. */
 export function App() {
-  return <HouseholdGate dashboard={<DashboardPage />} />;
+  return (
+    <HouseholdGate
+      dashboard={<DashboardPage />}
+      renderDemo={(exit) => (
+        <Demo exit={exit}>
+          {(data) => (
+            <DashboardLayout data={data}>
+              <DashboardView data={data} preview={data.transactions} />
+            </DashboardLayout>
+          )}
+        </Demo>
+      )}
+    />
+  );
 }
 
 /** Display the dashboard as soon as the initial report is available. */
@@ -190,21 +200,8 @@ function DashboardPage() {
     <Alert>Dashboard unavailable. Check the local database and reload FiscalFreak.</Alert>
   );
   return (
-    <main className="mx-auto max-w-[1400px] space-y-5 px-3 py-5 sm:px-7 sm:py-7 lg:px-10">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <Brand />
-        {data && (
-          <p className="flex items-center gap-2 text-xs text-muted sm:text-sm">
-            <CalendarDays size={16} aria-hidden />
-            {data.cycle_day ? `Estimated cycles (day ${data.cycle_day})` : "Calendar months"} ·
-            Transaction dates
-            <span className="rounded-md border border-line bg-white px-2 py-1 text-xs font-semibold">
-              CAD
-            </span>
-          </p>
-        )}
-      </header>
+    <DashboardLayout data={data}>
       {data ? <DashboardView data={data} /> : unavailable}
-    </main>
+    </DashboardLayout>
   );
 }

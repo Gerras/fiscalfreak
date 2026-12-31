@@ -3,6 +3,29 @@ import { Wizard } from "./pages/wizard";
 
 test.use({ mode: "empty" });
 
+test("the demo drills into fictional purchases and returns to the saved draft", async ({
+  page,
+}) => {
+  const wizard = new Wizard(page);
+  await wizard.startFromWelcome();
+  await wizard.enterHousehold({ name: "Cedar House", month: "2027-03" });
+  await wizard.addCashAccount({ name: "Wallet", openingBalance: "3." });
+
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/")) {
+      requests.push(`${request.method()} ${path}`);
+    }
+  });
+  await wizard.exploreDemo();
+  await expect(wizard.demoTransactions).toContainText("Demo Media");
+  await wizard.exitDemoAndResume();
+  await expect(wizard.accountName).toHaveValue("Wallet");
+  await expect(wizard.openingBalance).toHaveValue("3.");
+  expect(requests).toEqual(["PUT /api/onboarding/draft", "GET /api/demo/dashboard"]);
+});
+
 test("browser Back and attempted dashboard navigation preserve edits until save and exit", async ({
   page,
 }) => {
