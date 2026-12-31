@@ -27,37 +27,115 @@ def period(d,cycle):
         py,pm=shift(y,m,-1)
         return f'{y:04}-{m:02}',dt.date(py,pm,cycle)+dt.timedelta(days=1),dt.date(y,m,cycle)
     return d.strftime('%Y-%m'),d.replace(day=1),last(d.year,d.month)
+VISA_FIELDS = {"Date", "Description", "Amount", "Associated card number", "Status", "Type of Transaction"}
+CANONICAL_FIELDS = {"date", "account", "merchant", "amount", "status"}
+EXPORT_RANGE = re.compile(r"From date=(\d{4}-\d\d-\d\d), To date=(\d{4}-\d\d-\d\d)")
+
+
+def csv_amount(value):
+    """Reject malformed values before removing dollar signs or grouping separators."""
+    if not re.fullmatch(r"[-+]?\$?(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]{1,2})?", value.strip()):
+        raise ValueError("Invalid CSV amount")
+    amount = cents(value)
+    if abs(amount) > 2**53 - 1:
+        raise ValueError("CSV amount exceeds the supported range")
+    return amount
+
+
+def csv_date(value, *, compact=False):
+    """Keep malformed source values out of diagnostics shown in the import preview."""
+    try:
+        return dt.datetime.strptime(value, "%Y%m%d").date() if compact else D(value)
+    except ValueError:
+        raise ValueError("Invalid CSV date") from None
+
+
+def csv_rows(reader):
+    """Reject duplicate columns and truncated or overlong records."""
+    if any("\x00" in header for header in reader.fieldnames or ()):
+        raise ValueError("Expected a text CSV")
+    if len(reader.fieldnames or ()) != len(set(reader.fieldnames or ())):
+        raise ValueError("Duplicate CSV headers")
+    for row in reader:
+        if None in row or None in row.values():
+            raise ValueError(f"Wrong column count on CSV line {reader.line_num}")
+        if any("\x00" in value for value in row.values()):
+            raise ValueError("Expected a text CSV")
+        yield row
+
+
+def coverage_for(rows, explicit):
+    """Use the declared intervals where present, otherwise the observed dates per account."""
+    dates = collections.defaultdict(list)
+    for row in rows:
+        dates[row["account"]].append(D(row["date"]))
+    coverage = {}
+    for account, days in dates.items():
+        intervals = explicit.get(account) or {(min(days), max(days))}
+        if any(start > end for start, end in intervals):
+            raise ValueError("Invalid coverage interval")
+        coverage[account] = sorted(intervals)
+    return coverage
+
+
+def read_ledger(reader, source, visa_account=None):
+    """Read native Visa or canonical rows. The CLI retains its historical Visa keys."""
+    fields = set(reader.fieldnames or ())
+    scotia = VISA_FIELDS <= fields
+    if scotia == (CANONICAL_FIELDS <= fields):
+        raise ValueError("Unsupported or ambiguous CSV headers")
+    rows = []
+    explicit = collections.defaultdict(set)
+    for row in csv_rows(reader):
+        if scotia:
+            date = csv_date(row["Date"])
+            amount = csv_amount(row["Amount"])
+            name = norm(row["Description"])
+            number = row["Associated card number"].strip()
+            account = visa_account(number) if visa_account else "scotia-visa:" + number
+            status = norm(row["Status"])
+            kind = ""
+            transaction = norm(row["Type of Transaction"])
+            if (transaction not in ("debit", "credit") or
+                    (transaction == "debit" and amount < 0) or (transaction == "credit" and amount > 0)):
+                raise ValueError("Unexpected Visa debit or credit sign")
+            match = EXPORT_RANGE.search(row.get("Filter", ""))
+            if match:
+                explicit[account].add(tuple(map(csv_date, match.groups())))
+        else:
+            date = csv_date(row["date"])
+            amount = csv_amount(row["amount"])
+            name = norm(row["merchant"])
+            account = row["account"].strip()
+            status = norm(row["status"])
+            kind = norm(row.get("kind") or "")
+            start, end = row.get("coverage_start"), row.get("coverage_end")
+            if bool(start) != bool(end):
+                raise ValueError("Enter both coverage dates")
+            if start:
+                explicit[account].add((csv_date(start), csv_date(end)))
+        if status not in ("posted", "pending") or not account or not name:
+            raise ValueError("Invalid account, merchant or status")
+        if kind not in ("", "expense", "refund", "income", "transfer", "reward", "review"):
+            raise ValueError("Invalid transaction kind")
+        if (kind in ("refund", "income") and amount > 0) or (kind == "expense" and amount < 0):
+            raise ValueError("Invalid signed amount for kind")
+        rows.append(dict(date=date.isoformat(), account=account, description=name, amount=amount,
+                         status=status, kind=kind, source=source))
+    coverage = coverage_for(rows, explicit)
+    return rows, coverage, bool(coverage) and coverage.keys() == explicit.keys()
+
+
 def load_file(p):
-    rows=[]; explicit=[]
-    with p.open(encoding='utf-8-sig',newline='') as f:
-        rd=csv.DictReader(f); fields=set(rd.fieldnames or [])
-        scotia={'Date','Description','Amount','Associated card number','Status','Type of Transaction'} <= fields
-        canonical={'date','account','merchant','amount','status'} <= fields
-        if not (scotia or canonical): raise ValueError(f'{p.name}: unsupported headers; map to canonical CSV first.')
-        for i,r in enumerate(rd,2):
-            try:
-                if scotia:
-                    date=D(r['Date']); amt=cents(r['Amount']); name=norm(r['Description']); account='scotia-visa:'+r['Associated card number'].strip(); status=norm(r['Status']); kind=''
-                    typ=norm(r['Type of Transaction'])
-                    if (typ=='debit' and amt<0) or (typ=='credit' and amt>0) or typ not in ('debit','credit'): raise ValueError('unexpected debit/credit sign')
-                    if r.get('Filter'):
-                        match=re.search(r'From date=(\d{4}-\d\d-\d\d), To date=(\d{4}-\d\d-\d\d)',r['Filter'])
-                        if match: explicit.append(tuple(map(D,match.groups())))
-                else:
-                    date=D(r['date']); amt=cents(r['amount']); name=norm(r['merchant']); account=r['account'].strip(); status=norm(r['status']); kind=norm(r.get('kind') or '')
-                    if r.get('coverage_start') and r.get('coverage_end'): explicit.append((D(r['coverage_start']),D(r['coverage_end'])))
-                if status not in ('posted','pending') or not account or not name: raise ValueError('invalid account, merchant or status')
-                if kind not in ('','expense','refund','income','transfer','reward','review'):raise ValueError('invalid kind')
-                if (kind=='refund' and amt>0) or (kind=='income' and amt>0) or (kind=='expense' and amt<0):raise ValueError('invalid signed amount for kind')
-                rows.append(dict(date=date.isoformat(),account=account,description=name,amount=amt,status=status,kind=kind,source=p.name))
-            except Exception as e: raise ValueError(f'{p.name}:{i}: {e}') from e
-    coverage={}
-    for a in sorted({r['account'] for r in rows}):
-        days=[D(r['date']) for r in rows if r['account']==a]
-        intervals=set(explicit) or {(min(days),max(days))}
-        if any(s>e for s,e in intervals):raise ValueError(f'{p.name}: invalid coverage interval')
-        coverage[a]=sorted(intervals)
-    return rows,coverage
+    with p.open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream, strict=True)
+        try:
+            rows, coverage, _ = read_ledger(reader, p.name)
+        except (ValueError, csv.Error, ArithmeticError) as error:
+            raise ValueError(f"{p.name}:{reader.line_num}: {error}") from error
+    return rows, coverage
+
+
 def ingest(paths, db=None):
     merged={}; coverage=collections.defaultdict(list); sources=collections.defaultdict(set)
     exports = finance_db.load_exports(db, paths) if db is not None else (

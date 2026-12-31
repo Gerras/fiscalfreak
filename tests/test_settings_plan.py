@@ -82,6 +82,46 @@ async def test_sections_save_independently_and_survive_reopen(client, establishe
         assert db.execute("SELECT remaining_cents FROM bill_months WHERE bill_id='rent'").fetchone()[0] == 75055
 
 
+async def test_import_formats_survive_settings_edits_with_the_same_account_ids(client, established):
+    accounts = established["plan"]["accounts"]
+    accounts[0]["provider"] = "scotia-bank"
+    accounts[1]["provider"] = "scotia-visa"
+    response = await change(client, established, "accounts", accounts)
+    assert response.status_code == 200
+    assert response.json()["plan"]["accounts"] == accounts
+    # A client from before the import selector can still edit account names.
+    accounts[1].pop("provider")
+    accounts[1]["name"] = "Travel"
+    updated = await change(client, response.json(), "accounts", accounts)
+    assert updated.status_code == 200
+    assert (await read(client)) == updated.json()
+    assert updated.json()["plan"]["accounts"][1]["provider"] == "scotia-visa"
+    with finance_db.session() as db:
+        rows = db.execute("SELECT id, provider, last_four FROM plan_accounts ORDER BY position")
+        assert [tuple(row) for row in rows] == [
+            ("bank", "scotia-bank", "0012"), ("visa", "scotia-visa", "0012"), ("save", None, "0012"),
+            ("extra", None, "0012"),
+        ]
+
+
+@pytest.mark.parametrize("index, changes, message", [
+    pytest.param(0, dict(provider="scotia-bank", lastFour=""),
+                 "Enter the last four digits for the import format.", id="missing-ending"),
+    pytest.param(0, dict(provider="rogers"), "Choose an import format for this account type.",
+                 id="card-format-on-bank"),
+    pytest.param(3, dict(provider="scotia-bank"), "Use a different import format or last four digits.",
+                 id="duplicate-bank"),
+])
+async def test_invalid_import_mapping_preserves_settings(client, established, index, changes, message):
+    accounts = deepcopy(established["plan"]["accounts"])
+    accounts[0]["provider"] = "scotia-bank"
+    accounts[index].update(changes)
+    response = await change(client, established, "accounts", accounts)
+    assert response.status_code == 400
+    assert response.json() == {"detail": message}
+    assert await read(client) == established
+
+
 async def test_archive_excludes_spending_cash_and_preserves_history(client, established):
     accounts = established["plan"]["accounts"]
     accounts[0].update(name="Morning", balance="3050.51", balanceDate="2027-03-11")

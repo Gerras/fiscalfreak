@@ -40,7 +40,7 @@ def account_values(connection, active):
         balance = balances.get(row.id)
         result.append(dict(
             id=row.id, name=row.name, kind=row.kind, institution=row.institution or "",
-            lastFour=row.last_four or "", spending=bool(row.spending),
+            provider=row.provider or "", lastFour=row.last_four or "", spending=bool(row.spending),
             balance=money(balance.amount_cents) if balance else "",
             balanceDate=balance.as_of if balance else "", closingDay=str(row.closing_day or ""),
             dueDay=str(row.due_day or ""),
@@ -156,7 +156,7 @@ def read_settings(connection):
 
 
 def save_accounts(connection, records, previous):
-    """Retain the account and its history, including the original provider mapping."""
+    """Update import mappings in place and retain account history."""
     old = {row.id: row for row in previous.accounts}
     changes = records["accounts"]
     current = {row["id"] for row in changes}
@@ -200,6 +200,13 @@ def save_settings(connection, submission: SettingsUpdate):
         fields = previous.model_dump()
         fields[edit.section] = edit.values
         if edit.section == "accounts":
+            # Older clients omit the provider. Only an explicit None selection clears it.
+            providers = {row.id: row.provider for row in previous.accounts}
+            fields["accounts"] = [
+                row if "provider" in row.model_fields_set else row.model_copy(
+                    update={"provider": providers.get(row.id, "")}
+                ) for row in edit.values
+            ]
             fields["savings"]["existing"] = "listed" if any(r.kind == "savings" for r in edit.values) else "none"
         plan = OnboardingDraft.model_validate(fields)
         require(plan.household.firstMonth == previous.household.firstMonth, "household",

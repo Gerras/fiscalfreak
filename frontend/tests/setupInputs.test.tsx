@@ -46,6 +46,25 @@ test("switching away from an invalid custom day clears its error", async () => {
   expect(await screen.findByRole("button", { name: "Add account" })).toBeVisible();
 });
 
+test("an import format requires four digits before continuing", async () => {
+  const { user, saves } = await PlanDriver.open("accounts", { accounts: [createAccountDraft()] });
+  const format = screen.getByRole("combobox", { name: "Import format" });
+  expect(format).toHaveDisplayValue("None");
+  await user.selectOptions(format, "Scotiabank Chequing");
+  await user.click(PlanDriver.button("Continue"));
+  const ending = screen.getByLabelText("Last four digits");
+  expect(ending).toHaveFocus();
+  expect(saves).toHaveLength(0);
+  await user.type(ending, "0012");
+  await user.click(PlanDriver.button("Continue"));
+  expect(await screen.findByRole("heading", { name: "Income" })).toBeVisible();
+  expect(saves.at(-1)?.draft.accounts[0]).toMatchObject({
+    id: "bank",
+    provider: "scotia-bank",
+    lastFour: "0012",
+  });
+});
+
 test("accounts sharing last four digits retain separate IDs and balances", async () => {
   const accounts = [
     createAccountDraft({ lastFour: "1234" }),

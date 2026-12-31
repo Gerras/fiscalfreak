@@ -270,6 +270,7 @@ class AccountDraft(Model):
     name: str = Field(max_length=120)
     kind: Literal["cash", "chequing", "savings", "card", "other"]
     institution: str = Field(max_length=120)
+    provider: Literal["", "scotia-bank", "scotia-visa", "bmo", "rogers"] = ""
     lastFour: str = Field(pattern=r"^[0-9]{0,4}$")
     spending: bool
     balance: str = Field(max_length=64)

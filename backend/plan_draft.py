@@ -52,9 +52,17 @@ def section_rows(section, page):
 
 
 def account_records(draft, records):
+    mappings = set()
     for position, row in enumerate(draft.accounts):
         require(row.name.strip(), "accounts", "Name each account.")
         require(len(row.lastFour) in (0, 4), "accounts", "Enter all four digits or leave them blank.")
+        if row.provider:
+            expected = "chequing" if row.provider == "scotia-bank" else "card"
+            require(row.kind == expected, "accounts", "Choose an import format for this account type.")
+            require(row.lastFour, "accounts", "Enter the last four digits for the import format.")
+            mapping = (row.provider, row.lastFour)
+            require(mapping not in mappings, "accounts", "Use a different import format or last four digits.")
+            mappings.add(mapping)
         require(row.kind != "cash" or not (row.institution or row.lastFour), "accounts",
                 "Remove the institution and last four digits from cash accounts.")
         if row.kind == "card":
@@ -70,7 +78,8 @@ def account_records(draft, records):
                 ))
         records["accounts"].append(dict(
             id=row.id, position=position, name=row.name.strip(), kind=row.kind, spending=row.spending,
-            last_four=row.lastFour or None, institution=row.institution.strip() or None,
+            provider=row.provider or None, last_four=row.lastFour or None,
+            institution=row.institution.strip() or None,
             closing_day=day(row.closingDay, "accounts"), due_day=day(row.dueDay, "accounts"),
         ))
     require(any(row.spending for row in draft.accounts), "accounts",

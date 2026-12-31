@@ -10,6 +10,7 @@ export function newAccount(): AccountDraft {
     name: "",
     kind: "chequing",
     institution: "",
+    provider: "",
     lastFour: "",
     spending: true,
     balance: "",
@@ -44,6 +45,16 @@ export function dateError(value: string, account: AccountDraft) {
   }
 }
 
+/** Require an ending only when an import format has been selected. */
+export function endingError(value: string, provider: AccountDraft["provider"]) {
+  if (provider && value.length !== 4) {
+    return "Enter the last four digits for the import format.";
+  }
+  if (value && value.length !== 4) {
+    return "Enter all four digits or leave this blank.";
+  }
+}
+
 /** Recheck all account fields when the account page is no longer mounted. */
 export function validateAccounts(accounts: AccountDraft[]) {
   if (!accounts.some((account) => account.spending && account.kind !== "card")) {
@@ -51,8 +62,19 @@ export function validateAccounts(accounts: AccountDraft[]) {
   }
   for (const [index, account] of accounts.entries()) {
     const label = `Account ${index + 1}.`;
-    if (!account.name.trim() || (account.lastFour && account.lastFour.length !== 4)) {
+    if (!account.name.trim() || endingError(account.lastFour, account.provider)) {
       return `${label} Check the name and last four digits.`;
+    }
+    if (
+      account.provider &&
+      accounts.some(
+        (other) =>
+          other !== account &&
+          other.provider === account.provider &&
+          other.lastFour === account.lastFour,
+      )
+    ) {
+      return `${label} Use a different import format or last four digits.`;
     }
     if (account.kind === "cash" && (account.institution || account.lastFour)) {
       return `${label} Clear the institution and last four digits.`;

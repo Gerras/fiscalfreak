@@ -26,6 +26,7 @@ export function createAccountDraft(overrides: Partial<AccountDraft> = {}): Accou
     name: "Everyday",
     kind: "chequing",
     institution: "",
+    provider: "",
     lastFour: "",
     spending: true,
     balance: "3000",
