@@ -1,9 +1,10 @@
-import { useMemo } from "react";
+import { useContext, useMemo, useState } from "react";
 import type { Dashboard, Forecast, RecurringItem } from "../api/generated";
 import { amountColumn } from "../components/table/amountColumn";
 import { DataTable, type TableColumn } from "../components/table/DataTable";
 import { useTableState } from "../components/table/useTableState";
 import { Card, Select, StatusBadge } from "../components/ui";
+import { DemoMode } from "../setup/Demo";
 import { money } from "../utils";
 import { useUrlFilters } from "./useUrlFilters";
 
@@ -43,12 +44,14 @@ export function Recurring({ forecast, active }: { forecast: Forecast; active: bo
     () => [...new Set(forecast.items.map((item) => item.status))].sort(),
     [forecast.items],
   );
-  const { params, change } = useUrlFilters(active, "status", statuses);
+  const demo = useContext(DemoMode);
+  const [demoFilter, setDemoFilter] = useState("");
+  const { params, change } = useUrlFilters(active && !demo, "status", statuses);
   const state = useTableState(
     "recurring",
     recurringColumns.map((column) => column.id),
   );
-  const filter = params?.get("status") ?? "";
+  const filter = demo ? demoFilter : (params?.get("status") ?? "");
 
   const subscriptions = forecast.items
     .filter(
@@ -98,7 +101,11 @@ export function Recurring({ forecast, active }: { forecast: Forecast; active: bo
               id="budget-status"
               value={filter}
               onChange={(event) => {
-                change({ status: event.target.value });
+                if (demo) {
+                  setDemoFilter(event.target.value);
+                } else {
+                  change({ status: event.target.value });
+                }
                 state.setPage(1);
               }}
             >

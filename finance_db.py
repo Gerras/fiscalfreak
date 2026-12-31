@@ -393,21 +393,24 @@ def upgrade():
     return migrations.HEAD
 
 
+def demo_seed():
+    """Read the bundled fictional fixtures shared by the preview and CLI demo."""
+    def sample(name):
+        return json.loads((ROOT / "seeds" / f"{name}.json").read_text(encoding="utf-8"))
+
+    return sample("categories"), sample("demo-accounts"), sample("demo-transactions")
+
+
 def seed_demo(connection):
     """Load only synthetic entries into a new or untouched database."""
     from analyze import ingest, classify, summary
-
-    def sample(name):
-        return json.loads((ROOT / "seeds" / f"{name}.json").read_text(encoding="utf-8"))
 
     db = connection.connection.driver_connection
     if not is_pristine(db):
         raise ValueError("Demo data requires an empty database")
     if any((DATA_DIR / "imports").rglob("*.csv")) or any((DATA_DIR / "imports").rglob("*.pdf")):
         raise ValueError("Demo data requires an empty imports directory")
-    rules = sample("categories")
-    accounts = sample("demo-accounts")
-    demo = sample("demo-transactions")
+    rules, accounts, demo = demo_seed()
     write_rules(connection, "merchants", rules)
     write_rules(connection, "recurring", demo["recurring"])
     write_plan(db, None, 1, accounts["savings"])

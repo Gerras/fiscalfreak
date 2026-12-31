@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeftRight, CalendarDays, CircleDollarSign, ShoppingBag } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import type { Dashboard } from "../api/generated";
 import { getSpendingSummaryOptions } from "../api/generated/@tanstack/react-query.gen";
 import { MonthPicker } from "../components/MonthPicker";
@@ -40,6 +40,19 @@ export function useSpending(data: Dashboard, active: boolean) {
 
 /** Data shared by the spending cards and period selector. */
 export type SpendingState = ReturnType<typeof useSpending>;
+
+/** Keep the household's spending filters and queries outside the preview. */
+export function LiveSpending({
+  data,
+  active,
+  children,
+}: {
+  data: Dashboard;
+  active: boolean;
+  children: (state: SpendingState) => ReactNode;
+}) {
+  return children(useSpending(data, active));
+}
 
 function localDay() {
   const now = new Date();

@@ -148,6 +148,10 @@ class Dashboard(Model):
     net: int
 
 
+class DemoDashboard(Dashboard):
+    transactions: list[SpendingTransaction]
+
+
 class Statement(Model):
     card: str
     due: str

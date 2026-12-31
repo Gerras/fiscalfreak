@@ -1,21 +1,24 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useContext } from "react";
 import type { Dashboard, Period } from "../api/generated";
 import { RankedBarList } from "../components/RankedBarList";
 import { amountColumn } from "../components/table/amountColumn";
 import { DataTable, type TableColumn } from "../components/table/DataTable";
 import { Card, Details, StatusBadge } from "../components/ui";
+import { DemoMode } from "../setup/Demo";
 import { money, monthLabel, periodChange } from "../utils";
 import { spendingLink } from "./urlFilters";
 
 type ReportProps = { data: Dashboard };
 const AmountBarChart = lazy(() => import("../components/AmountBarChart"));
 
+/** Open a month's purchases inside the current dashboard. */
 export function Overview({
   data,
   active,
   openSpending,
 }: ReportProps & { active: boolean; openSpending: (month: string) => void }) {
   const periods = Object.entries(data.periods).sort(([a], [b]) => a.localeCompare(b));
+  const demo = useContext(DemoMode);
   return (
     <Card
       title="Monthly spending"
@@ -61,22 +64,32 @@ export function Overview({
             header: "Period",
             pin: "left",
             value: ([month]) => month,
-            cell: ([month]) => (
-              <a
-                className="whitespace-nowrap"
-                href={spendingLink(month)}
-                aria-label={`View spending for ${monthLabel(month)}`}
-                onClick={(event) => {
-                  if (event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) {
-                    return;
-                  }
-                  event.preventDefault();
-                  openSpending(month);
-                }}
-              >
-                {month}
-              </a>
-            ),
+            cell: ([month]) =>
+              demo ? (
+                <button
+                  type="button"
+                  className="whitespace-nowrap text-brand underline"
+                  aria-label={`View spending for ${monthLabel(month)}`}
+                  onClick={() => openSpending(month)}
+                >
+                  {month}
+                </button>
+              ) : (
+                <a
+                  className="whitespace-nowrap"
+                  href={spendingLink(month)}
+                  aria-label={`View spending for ${monthLabel(month)}`}
+                  onClick={(event) => {
+                    if (event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) {
+                      return;
+                    }
+                    event.preventDefault();
+                    openSpending(month);
+                  }}
+                >
+                  {month}
+                </a>
+              ),
           },
           {
             id: "dates",
