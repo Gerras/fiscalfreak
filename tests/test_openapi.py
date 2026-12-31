@@ -33,6 +33,7 @@ async def test_openapi_exposes_stable_operations_and_conflict_responses(open_cli
     for path, operation_id in [
         ("/api/onboarding/draft", "saveOnboardingDraft"),
         ("/api/onboarding/finish", "finishOnboarding"),
+        ("/api/onboarding/restore", "restoreOnboardingBackup"),
         ("/api/settings/plan", "saveSettingsPlan"),
         ("/api/savings", "saveSavings"),
         ("/api/monthly", "saveMonthly"),
@@ -40,6 +41,9 @@ async def test_openapi_exposes_stable_operations_and_conflict_responses(open_cli
         operation = paths[path]["put"]
         assert operation["operationId"] == operation_id
         assert {"400", "403", "409", "503"} <= operation["responses"].keys()
+    restore = paths["/api/onboarding/restore"]["put"]
+    assert "multipart/form-data" in restore["requestBody"]["content"]
+    assert "204" in restore["responses"]
 
 
 @pytest.mark.slow

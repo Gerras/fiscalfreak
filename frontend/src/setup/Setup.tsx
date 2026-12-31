@@ -6,6 +6,7 @@ import { getOnboardingOptions } from "../api/generated/@tanstack/react-query.gen
 import { Brand } from "../components/Brand";
 import { Alert, Button } from "../components/ui";
 import { Progress } from "./Progress";
+import { RestoreBackup } from "./RestoreBackup";
 import { Finished } from "./ReviewPage";
 
 const Wizard = lazy(() => import("./Wizard"));
@@ -106,6 +107,7 @@ function Setup({
   onFinish: (plan: FinishedPlan) => void;
   renderDemo: (exit: () => void) => ReactNode;
 }) {
+  const [restoring, setRestoring] = useState(false);
   const [started, start] = useState(initial.state === "draft");
   const [demo, showDemo] = useState(false);
   if (demo) {
@@ -123,6 +125,9 @@ function Setup({
         <Wizard initial={initial} guard={guard} onFinish={onFinish} onExit={() => start(false)} />
       </Suspense>
     );
+  }
+  if (restoring) {
+    return <RestoreBackup onBack={() => setRestoring(false)} />;
   }
   return (
     <main className="mx-auto max-w-[1100px] space-y-6 px-3 py-5 sm:px-8">
@@ -145,6 +150,11 @@ function Setup({
           Explore demo
         </Button>
         <p className="mt-8 text-sm text-muted">Your financial records stay on this computer.</p>
+        {initial.state === "pristine" && (
+          <Button className="mt-4 w-full max-w-md" onClick={() => setRestoring(true)}>
+            Restore backup
+          </Button>
+        )}
       </section>
     </main>
   );
