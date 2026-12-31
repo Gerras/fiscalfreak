@@ -5,9 +5,11 @@ import sqlite3
 
 import pytest
 
+import analyze
 import finance_db
+import monthly
 import portable_backup as archive
-from database.migrations import HEAD
+from database.migrations import HEAD, verify_revision
 from migrations.versions import initial, report_options
 
 pytestmark = pytest.mark.slow
@@ -27,18 +29,21 @@ def household_data(db):
         finance_db.read_ledger(db, with_sources=True),
         finance_db.read_report_options(db),
         finance_db.read_rules(db, "merchants"),
+        finance_db.read_rules(db, "recurring"),
+        list(db.execute("SELECT * FROM rule_revisions ORDER BY name")),
         finance_db.read_monthly(db),
         finance_db.read_plans(db),
         finance_db.read_savings(db),
+        list(db.execute("SELECT * FROM monthly_payments")),
+        list(db.execute("SELECT * FROM balances ORDER BY date")),
+        list(db.execute("SELECT * FROM statements ORDER BY source")),
+        analyze.read_report(db)[0],
     )
 
 
 @pytest.fixture
-def legacy_archive(cli, tmp_path, example_profile, monkeypatch):
-    cli("finance_db.py", "init")
-    monkeypatch.setattr(archive, "HOUSEHOLD_PATH", tmp_path / "household.local.json")
-    source = tmp_path / "source"
-    path = source / "finance.db"
+def legacy_source(tmp_path):
+    path = tmp_path / "source/finance.db"
     create_legacy(path)
     with closing(sqlite3.connect(path)) as db, db:
         db.executescript("""
@@ -53,38 +58,145 @@ def legacy_archive(cli, tmp_path, example_profile, monkeypatch):
             INSERT INTO report_options VALUES (1, '2026-05-01', '2026-05-31', 17, 1, '2026-05-31');
             INSERT INTO rule_revisions VALUES ('merchants', 2), ('recurring', 1);
             INSERT INTO merchant_rules (position, fields, pattern, category)
-                VALUES (0, '["pattern", "category"]', 'Market', 'Groceries');
+                VALUES (0, '["pattern", "category"]', 'Market', 'Groceries'),
+                       (1, '["pattern", "category"]', '.*', 'Other');
+            INSERT INTO recurring (position, fields, name, amount_cents, frequency, billing_day, status, category)
+                VALUES (0, '["name","amount","frequency","billing_day","status","category"]',
+                        'Music', 950, 'monthly', 12, 'active', 'Other');
             INSERT INTO savings VALUES (1, 3);
-            INSERT INTO savings_entries VALUES ('accounts', 0, 'Cash', 25000);
+            INSERT INTO savings_entries VALUES ('accounts', 0, 'Cash', 25000),
+                                                ('allocations', 0, 'Travel', 5000);
+            INSERT INTO balances VALUES ('2027-02-12', 35000), ('2027-03-10', 40000);
+            INSERT INTO statements VALUES ('sample.pdf', 'Shared card', '2027-03-19', 1250);
+            INSERT INTO monthly_payments VALUES (1, '2027-01', 'Confirmed');
         """)
-        finance_db.write_plan(db, "2027-03", 3, {"remaining-0": 0, "amount-0": 15000})
+        finance_db.write_plan(db, "2027-02", 2, {"include-0": False})
+        finance_db.write_plan(db, "2027-03", 3, {"remaining-0": 0, "amount-0": 15000, "reserve": 5000})
         finance_db.write_monthly(db, dict(
             asOf="2027-03-10", cash=40000, reserve=0,
-            remaining=[None] * 9, history={"2027-02": [None] * 10},
+            remaining=[0, None], history={
+                "2027-01": [14000, 1000, 15000],
+                "2027-02": [14000, None, 14000],
+                "2027-03": [14000, None, 14000],
+            },
         ))
 
     with closing(finance_db.connect(path, "ro")) as db:
         expected = household_data(db)
-    with monkeypatch.context() as original:
-        original.setattr(finance_db, "DB", path)
-        original.setattr(archive, "DATA_DIR", source)
-        original.setattr(archive, "HOUSEHOLD_PATH", example_profile)
-        backup = archive.pack(tmp_path / "legacy.hfb", password="test")
-    return backup, expected
+    return path, expected
 
 
-def test_restore_v2_preserves_data_and_report_selection(legacy_archive, household_dir):
-    backup, expected = legacy_archive
+def write_active_profile(example_profile):
+    profile = {
+        "accounts": [
+            {"id": "card", "provider": "bmo", "lastFour": "1234", "billIndex": 1},
+            {"id": "other", "provider": "rogers", "lastFour": "1234", "billIndex": 1},
+            {"id": "bank", "provider": "scotia-bank", "lastFour": "5678"},
+        ],
+        "monthly": {"firstMonth": "2027-01", "bills": [
+            {"name": "Rent", "midmonth": True, "include": True, "carry": True},
+            {"name": "Shared card", "midmonth": False, "include": True, "carry": False},
+        ]},
+    }
+    example_profile.write_text(json.dumps(profile), encoding="utf-8")
+
+
+@pytest.fixture
+def pack_legacy(legacy_source, cli, tmp_path, example_profile, monkeypatch):
+    cli("finance_db.py", "init")
+    monkeypatch.setattr(archive, "HOUSEHOLD_PATH", tmp_path / "household.local.json")
+    path, expected = legacy_source
+
+    def pack():
+        with monkeypatch.context() as original:
+            original.setattr(finance_db, "DB", path)
+            original.setattr(archive, "DATA_DIR", path.parent)
+            original.setattr(archive, "HOUSEHOLD_PATH", example_profile)
+            backup = archive.pack(tmp_path / "legacy.hfb", password="test")
+        return backup, expected
+
+    return pack
+
+
+def assert_active_profile(expected):
+    with finance_db.transaction() as connection:
+        db = connection.connection.driver_connection
+        assert household_data(db) == expected
+        assert db.execute("SELECT state FROM household").fetchone()[0] == "established"
+        assert [row[0] for row in db.execute("SELECT id FROM plan_accounts ORDER BY position")] == [
+            "card", "other", "bank",
+        ]
+        links = db.execute("""
+            SELECT account_id, name FROM statement_cards JOIN bills ON bill_id = id ORDER BY account_id
+        """)
+        assert [tuple(row) for row in links] == [("card", "Shared card"), ("other", "Shared card")]
+        balances = db.execute("SELECT account_id, as_of, amount_cents FROM account_balances ORDER BY as_of")
+        assert [tuple(row) for row in balances] == [
+            ("bank", "2027-02-12", 35000), ("bank", "2027-03-10", 40000),
+        ]
+        snapshot = monthly.planner_snapshot(connection)
+        assert snapshot["names"] == ["Rent", "Shared card"]
+        assert [bill["index"] for bill in snapshot["billDefaults"]] == [0, 1]
+        assert snapshot["paidThrough"] == "2027-01"
+        assert snapshot["remaining"] == [0, None]
+        assert snapshot["statements"] == [{"card": "Shared card", "due": "2027-03-19", "amount": 1250}]
+        assert finance_db.read_plans(db)["2027-03"] == {
+            "revision": 3, "plan": {"remaining-0": 0, "amount-0": 15000, "reserve": 5000},
+        }
+        assert finance_db.read_plans(db)["2027-02"]["plan"] == {"include-0": False}
+        report = analyze.read_report(db)[0]
+        assert report["net"] == 1250
+        assert report["forecast"]["monthly"] == 950
+        return snapshot
+
+
+def test_active_profile_upgrade_preserves_monthly_links_and_recoverable_snapshot(
+        legacy_source, example_profile, monkeypatch):
+    write_active_profile(example_profile)
+    path, expected = legacy_source
+    monkeypatch.setattr(finance_db, "DB", path)
+    monkeypatch.setattr(finance_db, "DATA_DIR", path.parent)
+    assert finance_db.upgrade() == HEAD
+    snapshot = assert_active_profile(expected)
+
+    original = path.read_bytes()
+    assert finance_db.upgrade() == HEAD
+    assert path.read_bytes() == original
+    backup, = (path.parent / "backups").glob("*.db")
+    with closing(finance_db.connect(backup, "ro")) as db:
+        finance_db.verify_database(db)
+        assert verify_revision(db) == report_options.revision
+        assert household_data(db) == expected
+    monkeypatch.setattr(finance_db, "DB", backup)
+    assert finance_db.upgrade() == HEAD
+    with finance_db.transaction() as connection:
+        assert monthly.planner_snapshot(connection) == snapshot
+        assert household_data(connection.connection.driver_connection) == expected
+
+
+@pytest.mark.parametrize("active_profile", [
+    pytest.param(False, id="example-profile"),
+    pytest.param(True, id="active-profile"),
+])
+def test_restore_v2_preserves_data_and_report_selection(
+        pack_legacy, household_dir, example_profile, active_profile):
+    if active_profile:
+        write_active_profile(example_profile)
+    backup, expected = pack_legacy()
     archive.restore(backup, password="test")
     summary = json.loads((household_dir / "reports/summary.json").read_text(encoding="utf-8"))
     assert summary["cycle_day"] == 17
     assert summary["net"] == 1250
+    assert archive.HOUSEHOLD_PATH.read_bytes() == example_profile.read_bytes()
     with finance_db.session() as db:
         assert household_data(db) == expected
         assert not finance_db.is_pristine(db)
         assert db.execute("SELECT state FROM household").fetchone()[0] == "established"
-        assert db.execute("SELECT id FROM plan_accounts").fetchone()[0] == "card"
-        assert db.execute("SELECT count(*) FROM bills").fetchone()[0] == 0
+        if not active_profile:
+            assert db.execute("SELECT id FROM plan_accounts").fetchone()[0] == "card"
+            assert db.execute("SELECT count(*) FROM bills").fetchone()[0] == 0
+    if active_profile:
+        assert_active_profile(expected)
 
     original = finance_db.DB.read_bytes()
     finance_db.upgrade()
@@ -112,8 +224,8 @@ def test_invalid_legacy_databases_are_never_stamped(household_dir, version, miss
     assert finance_db.DB.read_bytes() == before
 
 
-def test_unknown_revision_cannot_be_opened_or_replaced(legacy_archive):
-    backup, _ = legacy_archive
+def test_unknown_revision_cannot_be_opened_or_replaced(pack_legacy):
+    backup, _ = pack_legacy()
     with closing(sqlite3.connect(finance_db.DB)) as db, db:
         db.execute("UPDATE alembic_version SET version_num = 'future_revision'")
     before = finance_db.DB.read_bytes()
