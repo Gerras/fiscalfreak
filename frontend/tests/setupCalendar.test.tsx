@@ -35,6 +35,9 @@ test("a monthly bill only offers dates in the planning month, even for a stale d
     income: createIncomeSectionDraft(),
     bills: createBillsSectionDraft({ rows: [createBillDraft()] }),
   });
+  expect(
+    screen.getByText(/Dec 1, 2026 through Dec 31, 2026.*First planning month in Household/),
+  ).toBeVisible();
   await user.click(PlanDriver.button("Open calendar"));
   expect(PlanDriver.button("Previous month")).toBeDisabled();
   expect(PlanDriver.button("Next month")).toBeDisabled();

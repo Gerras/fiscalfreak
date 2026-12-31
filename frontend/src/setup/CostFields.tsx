@@ -136,6 +136,8 @@ export const CostFields = withFieldGroup({
                         {(statement || frequency) && (
                           <p className="text-sm text-muted">
                             {dueWindow(frequency, firstMonth)}. A past date is fine.
+                            {(statement || frequency === "monthly") &&
+                              " To use a different month, change First planning month in Household."}
                             {frequency === "monthly" &&
                               " Use Carry forward in Monthly to reuse the amount in later months."}
                           </p>

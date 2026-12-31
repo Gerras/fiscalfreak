@@ -13,6 +13,20 @@ import {
   createStatementDraft,
 } from "./planFixtures";
 
+test("choosing an existing Internet bill is valid immediately, before Continue", async () => {
+  const internet = createBillDraft({ amount: "70" });
+  const { user, addService } = await PlanDriver.open("services", {
+    income: createIncomeSectionDraft(),
+    bills: createBillsSectionDraft({ rows: [internet] }),
+  });
+  const service = await addService("Internet");
+  const link = service.getByLabelText("Already entered under Bills?");
+  await user.selectOptions(link, internet.id);
+  expect(service.getByText(/Using Internet · \$70\.00/)).toBeVisible();
+  expect(link).toBeValid();
+  expect(service.queryByText("Choose a bill or enter a new expense.")).not.toBeInTheDocument();
+});
+
 test("linking a service stores the bill ID and removes its standalone payment", async () => {
   const internet = createBillDraft();
   const { user, saves } = await PlanDriver.open("services", {

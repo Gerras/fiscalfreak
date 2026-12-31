@@ -64,7 +64,9 @@ export const ServicesPage = withFieldGroup({
                       <group.AppField
                         name={`${row}.billId`}
                         validators={rowValidators(({ value }) =>
-                          !value || linked ? undefined : "Choose a bill or enter a new expense.",
+                          !value || available.some((bill) => bill.id === value)
+                            ? undefined
+                            : "Choose a bill or enter a new expense.",
                         )}
                         listeners={{
                           onChange: ({ value }) => {
