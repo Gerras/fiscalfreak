@@ -12,6 +12,9 @@ from scripts.check_staged import check
 from settings import ROOT
 
 
+RESTORE = "/api/onboarding/restore"
+
+
 def test_only_reviewed_logo_is_allowed():
     path = "frontend/public/assets/fiscalfreak.png"
     image = (ROOT / path).read_bytes()
@@ -89,3 +92,46 @@ def test_failed_restore_leaves_empty_household_untouched(portable_backup, failur
     assert not archive.HOUSEHOLD_PATH.exists()
     with finance_db.session() as db:
         assert finance_db.is_pristine(db)
+
+
+@pytest.mark.api
+@pytest.mark.anyio
+@pytest.mark.slow
+async def test_welcome_restore_reopens_the_household_and_refuses_replacement(
+        portable_backup, open_client, household_dir, example_profile, monkeypatch):
+    import settings
+
+    backup, password = portable_backup
+    monkeypatch.setattr(settings, "HOUSEHOLD_PATH", archive.HOUSEHOLD_PATH)
+    upload = dict(files={"backup": (backup.name, backup.read_bytes())}, data={"passphrase": password})
+    async with open_client() as client:
+        response = await client.put(RESTORE, **upload)
+        assert response.status_code == 204
+        assert response.content == b""
+        assert response.headers["cache-control"] == "no-store"
+        assert (await client.get("/api/onboarding")).json()["state"] == "established"
+        assert (await client.get("/api/dashboard")).status_code == 200
+        assert (await client.get("/api/savings")).json()["plan"]["accounts"] == [{"name": "Test", "amount": 123}]
+        assert settings.load_household() == settings.load_household(example_profile)
+        assert (household_dir / "imports/pending.csv").read_bytes() == b"not yet ready to import"
+        original = finance_db.DB.read_bytes()
+        conflict = await client.put(RESTORE, **upload)
+        assert conflict.status_code == 409
+        assert conflict.json() == {"detail": "Restore requires an empty household and a matching or absent profile."}
+        assert finance_db.DB.read_bytes() == original
+
+
+@pytest.mark.api
+@pytest.mark.anyio
+@pytest.mark.slow
+async def test_wrong_passphrase_preserves_pristine_household(portable_backup, open_client):
+    backup, _ = portable_backup
+    original = finance_db.DB.read_bytes()
+    async with open_client() as client:
+        response = await client.put(RESTORE, files={"backup": (backup.name, backup.read_bytes())},
+                                    data={"passphrase": "wrong"})
+        assert response.status_code == 400
+        assert response.json() == {"detail": "Check the passphrase and choose a valid FiscalFreak backup."}
+        assert (await client.get("/api/onboarding")).json()["state"] == "pristine"
+    assert finance_db.DB.read_bytes() == original
+    assert not archive.HOUSEHOLD_PATH.exists()

@@ -2,7 +2,7 @@
 import sqlite3
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
@@ -14,6 +14,7 @@ from monthly import planner_snapshot
 from .finish import finish_plan, review_plan
 from .local_docs import install_docs
 from .onboarding import read_onboarding, save_draft
+from .restore import MAX_REQUEST_BYTES, RESTORE_PATH, household_access, restore_backup
 from .settings_plan import read_settings, save_settings
 from .table_queries import review_page, spending_summary, transaction_page
 from .schemas import (
@@ -46,13 +47,25 @@ async def local_requests(request: Request, call_next):
         return JSONResponse({"detail": "Invalid host"}, 400)
     if headers.get("sec-fetch-site") == "cross-site" or headers.get("origin", origin) != origin:
         return JSONResponse({"detail": "Cross-origin request denied"}, 403)
+    restoring = request.method == "PUT" and request.url.path == RESTORE_PATH
     if request.method == "PUT":
-        if not headers.get("origin") or headers.get("content-type", "").split(";")[0] != "application/json":
-            return JSONResponse({"detail": "Expected same-origin JSON request"}, 403)
+        expected = "multipart/form-data" if restoring else "application/json"
+        if not headers.get("origin") or headers.get("content-type", "").split(";")[0] != expected:
+            return JSONResponse({"detail": "Expected same-origin request"} if restoring else
+                                {"detail": "Expected same-origin JSON request"}, 403)
         size = headers.get("content-length", "")
-        if not size.isascii() or not size.isdigit() or len(size) > 7 or not 0 < int(size) <= 1048576:
+        limit = MAX_REQUEST_BYTES if restoring else 1048576
+        if (not size.isascii() or not size.isdigit() or len(size) > len(str(limit))
+                or not 0 < int(size) <= limit or "transfer-encoding" in headers):
             return JSONResponse({"detail": "Invalid request size"}, 400)
-    response = await call_next(request)
+    path = request.url.path
+    if path.startswith("/api/") or path in ("/monthly", "/savings", "/ledger.csv", "/review.csv"):
+        with household_access(restoring) as allowed:
+            if not allowed:
+                return JSONResponse({"detail": "Household busy. Wait for other requests to finish."}, 409)
+            response = await call_next(request)
+    else:
+        response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["X-Content-Type-Options"] = "nosniff"
@@ -93,6 +106,17 @@ def onboarding() -> OnboardingState:
 def save_onboarding(update: DraftUpdate) -> OnboardingState:
     with finance_db.transaction(write=True) as connection:
         return save_draft(connection, update)
+
+
+@app.put(RESTORE_PATH, operation_id="restoreOnboardingBackup", status_code=204, responses={
+    **READ_ERRORS,
+    400: {"model": ApiError, "description": "Invalid backup or passphrase"},
+    403: {"model": ApiError, "description": "Expected same-origin multipart request"},
+    409: {"model": ApiError, "description": "Household is busy or already in use"},
+})
+def restore_onboarding_backup(backup: UploadFile = File(), passphrase: str = Form(min_length=1)):
+    """Restore a portable backup only into an untouched installation."""
+    restore_backup(backup, passphrase)
 
 
 @app.get("/api/onboarding/review", operation_id="getOnboardingReview", responses=WRITE_ERRORS)

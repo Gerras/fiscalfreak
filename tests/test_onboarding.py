@@ -12,6 +12,7 @@ pytestmark = [pytest.mark.api, pytest.mark.anyio]
 
 STATE = "/api/onboarding"
 SAVE = "/api/onboarding/draft"
+RESTORE = "/api/onboarding/restore"
 
 
 def submission():
@@ -201,7 +202,51 @@ async def test_draft_blocks_demo_and_restore(client):
         finance_db.initialize("seed-demo")
     with pytest.raises(ValueError, match="empty household"):
         portable_backup.ensure_empty()
+    response = await client.put(RESTORE, files={"backup": ("plan.hfb", b"data")},
+                                data={"passphrase": "fictional"})
+    assert response.status_code == 409
+    assert response.json() == {"detail": "Restore requires an empty household and a matching or absent profile."}
     assert (await client.get(STATE)).json() == saved.json()
+
+
+@pytest.mark.parametrize("headers, status, detail", [
+    pytest.param({"Origin": "http://example.test"}, 403, "Cross-origin request denied", id="foreign-origin"),
+    pytest.param({"Origin": ""}, 403, "Cross-origin request denied", id="missing-origin"),
+    pytest.param({"Content-Type": "application/json"}, 403, "Expected same-origin request", id="wrong-type"),
+    pytest.param({"Content-Length": "1074790401"}, 400, "Invalid request size", id="oversized"),
+    pytest.param({"Content-Length": "0"}, 400, "Invalid request size", id="empty"),
+    pytest.param({"Transfer-Encoding": "chunked"}, 400, "Invalid request size", id="chunked"),
+])
+async def test_restore_rejects_untrusted_or_unbounded_uploads(client, headers, status, detail):
+    response = await client.put(RESTORE, files={"backup": ("plan.hfb", b"data")},
+                                data={"passphrase": "fictional"}, headers=headers)
+    assert response.status_code == status
+    assert response.json() == {"detail": detail}
+    await assert_state(client, "pristine")
+
+
+async def test_other_tab_cannot_save_during_restore(client):
+    started = asyncio.Event()
+    finish = asyncio.Event()
+
+    async def upload():
+        started.set()
+        await finish.wait()
+        yield b"invalid"
+
+    restore = asyncio.create_task(client.put(RESTORE, content=upload(), headers={
+        "Content-Type": "multipart/form-data; boundary=backup", "Content-Length": "7",
+    }))
+    await asyncio.wait_for(started.wait(), timeout=5)
+    try:
+        response = await client.put(SAVE, json=submission())
+        assert response.status_code == 409
+        assert response.json() == {"detail": "Household busy. Wait for other requests to finish."}
+        assert (await client.get("/openapi.json")).status_code == 200
+    finally:
+        finish.set()
+        assert (await restore).status_code == 400
+    await assert_state(client, "pristine")
 
 
 async def test_demo_is_read_only_for_onboarding(client, household_db):

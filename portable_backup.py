@@ -20,6 +20,11 @@ from settings import ROOT, DATA_DIR, HOUSEHOLD_PATH, EXAMPLE_PATH
 # Preserve the file signature so existing encrypted backups remain readable.
 MAGIC = b"HouseholdFinance\x01"
 LIMIT = 512 * 1024 * 1024
+MAX_ARCHIVE_BYTES = 2 * LIMIT
+
+
+class DestinationOccupied(ValueError):
+    """Existing household files prevent a safe restore."""
 
 
 def cipher(password, salt):
@@ -90,12 +95,12 @@ def pack(destination=None, *, password=None):
     return destination
 
 
-def unpack(path, stage, password):
+def unpack(stream, stage, password):
     from cryptography.fernet import InvalidToken
 
-    if path.stat().st_size > 2 * LIMIT:
+    content = stream.read(MAX_ARCHIVE_BYTES + 1)
+    if len(content) > MAX_ARCHIVE_BYTES:
         raise ValueError("Backup file is too large")
-    content = path.read_bytes()
     if not content.startswith(MAGIC):
         raise ValueError("Expected a portable .hfb backup")
     start = len(MAGIC)
@@ -124,32 +129,43 @@ def unpack(path, stage, password):
 
 
 def ensure_empty():
+    if os.environ.get("FINANCE_SCHEMA_ONLY") == "1":
+        raise ValueError("Restore requires a writable household")
     if finance_db.DB.exists():
         with closing(finance_db.connect(finance_db.DB, "ro")) as db:
             if not finance_db.is_pristine(db):
-                raise ValueError("Restore needs a new or empty household. Select a fresh DATA_DIR.")
+                raise DestinationOccupied("Restore needs a new or empty household. Select a fresh DATA_DIR.")
     for dirname in ("imports", "config"):
         if any(p.is_file() for p in (DATA_DIR / dirname).rglob("*")):
-            raise ValueError(f"Existing {dirname} files would mix with restored data")
+            raise DestinationOccupied(f"Existing {dirname} files would mix with restored data")
     if any(DATA_DIR.glob("finance.db-*")):
-        raise ValueError("Close the running database before restoring")
+        raise DestinationOccupied("Close the running database before restoring")
 
 
 def restore(path, *, password=None):
-    path = Path(path).resolve()
     ensure_empty()
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
     if password is None:
         password = passphrase()
+    with Path(path).resolve().open("rb") as stream:
+        restore_stream(stream, password)
+    print("Household restored and reports regenerated.")
+
+
+def restore_stream(stream, password):
+    """Validate and publish the same encrypted archive from disk or a spooled upload."""
+    ensure_empty()
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=DATA_DIR) as folder:
         stage = Path(folder)
-        unpack(path, stage, password)
+        unpack(stream, stage, password)
         profile = stage / "household.local.json"
         if HOUSEHOLD_PATH.exists() and HOUSEHOLD_PATH.read_bytes() != profile.read_bytes():
-            raise ValueError("A different local profile already exists. Select a new FINANCE_PROFILE.")
+            raise DestinationOccupied("A different local profile already exists. Select a new FINANCE_PROFILE.")
         env = dict(os.environ, DATA_DIR=str(stage), FINANCE_PROFILE=str(profile))
         for args in (["finance_db.py", "upgrade"], ["finance_db.py", "reports"]):
-            subprocess.run([sys.executable, "-B", *args], cwd=ROOT, env=env, check=True)
+            subprocess.run([sys.executable, "-B", *args], cwd=ROOT, env=env, check=True,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
         verify(stage / "finance.db")
         ensure_empty()
         for name in ("imports/new-accounts", "imports/statements", "backups", "config"):
@@ -185,7 +201,6 @@ def restore(path, *, password=None):
             for old, target in replaced:
                 old.replace(target)
             raise
-    print("Household restored and reports regenerated.")
 
 
 if __name__ == "__main__":

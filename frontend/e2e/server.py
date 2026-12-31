@@ -67,17 +67,21 @@ def create_app(folder, mode):
     if not (root / "frontend/dist/index.html").is_file():
         raise FileNotFoundError("Build the frontend before running Playwright")
     sys.path.insert(0, str(root))
-    os.environ["FINANCE_SCHEMA_ONLY"] = "1"
+    os.environ.pop("FINANCE_SCHEMA_ONLY", None)
+    os.environ.update(FINANCE_TEST_MODE="1", DATA_DIR=str(folder),
+                      FINANCE_PROFILE=str(folder / "household.local.json"))
     import settings
 
-    settings.DATA_DIR = folder
+    settings.HOUSEHOLD_PATH.write_bytes(settings.EXAMPLE_PATH.read_bytes())
     import finance_db
 
-    if finance_db.DB != folder / "finance.db" or settings.HOUSEHOLD_PATH != settings.EXAMPLE_PATH:
+    if finance_db.DB != folder / "finance.db" or settings.HOUSEHOLD_PATH != folder / "household.local.json":
         raise RuntimeError("Unexpected E2E data or profile path")
     from backend.main import app
 
     finance_db.initialize("init")
+    # Allow a restored profile to be installed in this disposable directory.
+    settings.HOUSEHOLD_PATH.unlink()
     with finance_db.transaction(write=mode == "seeded") as connection:
         if mode == "seeded":
             seed(connection)

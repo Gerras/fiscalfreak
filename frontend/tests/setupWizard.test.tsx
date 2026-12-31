@@ -78,6 +78,7 @@ test("save an incomplete decimal, exit and resume with the same account identity
   expect(screen.getByText("Unsaved edits")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Save and exit" }));
   const resume = await screen.findByRole("button", { name: "Resume setup" });
+  expect(screen.queryByRole("button", { name: "Restore backup" })).not.toBeInTheDocument();
   expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   await user.click(resume);
   expect(await screen.findByLabelText(/Opening balance/)).toHaveValue("2.");
