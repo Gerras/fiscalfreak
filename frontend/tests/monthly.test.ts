@@ -34,6 +34,57 @@ test("confirmed prior payments leave nothing due", () => {
   assert.equal(totals(prior.base, source, "2026-11").due, 0);
 });
 
+test("upgraded v2 history keeps confirmed payments, unknown amounts and explicit edits distinct", () => {
+  // Match the active profile and saved edits in tests/test_alembic_compat.py.
+  const source = createMonthlySnapshot({
+    firstMonth: "2027-01",
+    initialMonth: null,
+    asOf: "2027-03-10",
+    cash: 40000,
+    reserve: 0,
+    spendingCash: false,
+    balances: { "2027-02-12": 35000, "2027-03-10": 40000 },
+    names: ["Rent", "Shared card"],
+    billDefaults: [
+      createBillDefaults({ midmonth: true, carry: true }),
+      createBillDefaults({ index: 1, card: true }),
+    ],
+    paidThrough: "2027-01",
+    remaining: [0, null],
+    history: {
+      "2027-01": [14000, 1000, 15000],
+      "2027-02": [14000, null, 14000],
+      "2027-03": [14000, null, 14000],
+    },
+    statements: [createStatement({ card: "Shared card", due: "2027-03-19", amount: 1250 })],
+  });
+  const plans = {
+    "2027-02": createMonthlyPlan({ revision: 2, plan: { "include-0": false } }),
+    "2027-03": createMonthlyPlan({
+      revision: 3,
+      plan: { "remaining-0": 0, "amount-0": 15000, reserve: 5000 },
+    }),
+  };
+  const january = defaultPlan(source, plans, "2027-01");
+  assert.equal(january.confirmed, true);
+  assert.equal(totals(january.base, source, "2027-01").due, 0);
+
+  const february = defaultPlan(source, plans, "2027-02");
+  assert.equal(february.confirmed, false);
+  assert.equal(february.base["remaining-1"], null);
+  assert.equal(february.base.cash, 35000);
+
+  const march = defaultPlan(source, plans, "2027-03");
+  const fields = { ...march.base, ...plans["2027-03"].plan };
+  assert.equal(fields["include-0"], false);
+  assert.equal(fields["amount-0"], 15000);
+  assert.equal(fields["remaining-0"], 0);
+  assert.equal(fields["amount-1"], 1250);
+  const result = totals(fields, source, "2027-03");
+  assert.equal(result.total, 1250);
+  assert.equal(result.endLeft, 33750);
+});
+
 test("the newest bank balance replaces imported cash", () => {
   const source = createImportedMonthlySnapshot({
     balances: { "2026-12-10": 50000, "2026-12-15": 90000 },
