@@ -117,20 +117,30 @@ def planner_snapshot(connection):
     snapshot["firstMonth"] = min(months, default="2000-01")
     payments = db.execute("SELECT paid_through FROM monthly_payments").fetchone()
     snapshot["paidThrough"] = payments[0] if payments else None
-    snapshot["statements"] = [
-        dict(card=card, due=due, amount=amount)
-        for card, due, amount in db.execute(
-            "SELECT DISTINCT card, due, amount_cents FROM statements WHERE card IS NOT NULL ORDER BY due"
-        )
-    ]
+    snapshot["statements"] = []
     snapshot["skipped"] = db.execute("SELECT count(*) FROM statements WHERE card IS NULL").fetchone()[0]
+    card_names = [name for name, bill in zip(names, defaults) if bill["card"]]
+    for card, due, amount, index in db.execute("""
+        SELECT DISTINCT COALESCE(bills.name, statements.card), due, amount_cents,
+                        COALESCE(bills.legacy_index, bills.position)
+        FROM statements LEFT JOIN bills ON bills.id=statements.bill_id
+        WHERE statements.card IS NOT NULL ORDER BY due
+    """):
+        if index is None and card_names.count(card) > 1:
+            snapshot["skipped"] += 1
+            continue
+        statement = dict(card=card, due=due, amount=amount)
+        if index is not None:
+            statement["billIndex"] = index
+        snapshot["statements"].append(statement)
     return snapshot
 
 
 def _account_mappings(connection, migrate):
     """Use the saved provider links, including multiple cards sharing one statement bill."""
     if not migrate:
-        mappings = select(PlanAccount.provider, PlanAccount.last_four, Bill.name.label("card")).outerjoin(
+        mappings = select(PlanAccount.provider, PlanAccount.last_four, Bill.name.label("card"),
+                          Bill.id.label("bill_id")).outerjoin(
             StatementCard, StatementCard.account_id == PlanAccount.id
         ).outerjoin(Bill, Bill.id == StatementCard.bill_id).where(
             PlanAccount.provider.is_not(None), PlanAccount.last_four.is_not(None), PlanAccount.archived == 0
@@ -161,25 +171,77 @@ def bank_balances(folder, accounts):
     return dict(sorted(balances.items()))
 
 
-def statement_balance(text, accounts):
-    text = " ".join(text.split())
+def statement_accounts(text, accounts):
+    """Match only explicit card identifiers, never digits from balances or dates."""
     markers = {"scotia-visa": ("Scotia Momentum", "Visa Infinite"),
                "bmo": ("BMO", "Mastercard"), "rogers": ("Rogers", "Mastercard")}
-    matches = {
-        account["card"] for account in accounts
-        if account["card"] is not None and account["provider"] in markers
-        and all(marker in text for marker in markers[account["provider"]])
-        and account["last_four"] in text
-    }
-    if len(matches) != 1:
+    providers = [provider for provider, words in markers.items() if all(word in text for word in words)]
+    if len(providers) != 1:
+        return []
+    endings = set(re.findall(
+        r"(?:[*Xx•●][*Xx•● -]{1,23}|(?<!\d)(?:\d{4}[ -]?){3}|"
+        r"\b(?:card|account)\s*(?:number|no\.?|#|ending in)\s*[:#-]?\s*"
+        r"(?!\d{4}[ -]+(?:\d{4}\b|[*Xx•●]{2,})))(\d{4})(?!\w)",
+        text, re.I,
+    ))
+    matches = [account for account in accounts
+               if account["provider"] == providers[0] and account["last_four"] in endings]
+    if not matches or len(matches) != len(endings) or {row["last_four"] for row in matches} != endings:
+        return []
+    bills = {row.get("bill_id") or row["card"] for row in matches}
+    if len(bills) != 1 or not all(row["card"] for row in matches):
+        return []
+    return matches
+
+
+def statement_balance(text, accounts, *, include_matches=False):
+    """Extract one obligation, optionally returning its matched card records for storage."""
+    text = " ".join(text.split())
+    matches = statement_accounts(text, accounts)
+    if not matches:
+        if include_matches:
+            raise ValueError("Match one supported card bill using the provider and last four digits.")
         return None
-    card = matches.pop()
-    due = re.search(r"payment due date\s*:?\s*([A-Za-z]{3,9})\.? (\d{1,2}),? (\d{4})", text, re.I)
-    amount = re.search(r"(?:new balance|statement balance)[^\d$-]{0,8}\$?([\d,]+\.\d{2})(?!\d)", text, re.I)
-    if not due or not amount or re.match(r"\s*(?:cr\b|-)", text[amount.end():], re.I):
+    statement = _statement_amount(text, matches[0]["card"])
+    if not include_matches:
+        return statement
+    if not statement:
+        raise ValueError("Check the statement balance and payment due date.")
+    return statement, matches
+
+
+def _statement_amount(text, card):
+    dates = re.findall(r"payment due date\s*:?\s*([A-Za-z]{3,9})\.? (\d{1,2}),? (\d{4})\b", text, re.I)
+    amounts = re.findall(
+        r"(?:new balance|statement balance)\s*[:=]?\s*\$?\s*"
+        r"((?:\d{1,11}|\d{1,3}(?:,\d{3}){1,3})\.\d{2})(?!\d)(\s*(?:cr\b|-))?", text, re.I,
+    )
+    if len(set(dates)) != 1 or len(set(amounts)) != 1 or amounts[0][1]:
         return None
-    date = dt.datetime.strptime(f"{due[1][:3]} {due[2]} {due[3]}", "%b %d %Y").date()
-    return dict(card=card, due=date.isoformat(), amount=minor_units(amount[1]))
+    month, day, year = dates[0]
+    try:
+        date = dt.datetime.strptime(f"{month[:3]} {day} {year}", "%b %d %Y").date()
+    except ValueError:
+        return None
+    amount = minor_units(amounts[0][0])
+    if amount > 10**12:
+        return None
+    return dict(card=card, due=date.isoformat(), amount=amount)
+
+
+def read_statement(path, accounts):
+    """Read the first page of a text PDF and return the linked bill and its matching cards."""
+    from pypdf import PdfReader
+
+    try:
+        with path.open("rb") as source:
+            pdf = PdfReader(source)
+            if pdf.is_encrypted:
+                raise ValueError("Encrypted PDF")
+            text = pdf.pages[0].extract_text()
+    except Exception:
+        raise ValueError("Choose a readable, unencrypted statement PDF.") from None
+    return statement_balance(text, accounts, include_matches=True)
 
 
 def planner_inputs(imports, connection=None, *, refresh=False, migrate=False):
@@ -195,15 +257,17 @@ def planner_inputs(imports, connection=None, *, refresh=False, migrate=False):
     skipped = 0
     for path in (imports / "statements").glob("*.pdf"):
         try:
-            from pypdf import PdfReader
-            statement = statement_balance(PdfReader(path).pages[0].extract_text(), accounts)
+            statement, matches = read_statement(path, accounts)
         except Exception as error:
             print(f"Could not read {path.name}: {type(error).__name__}")
             statement = None
         if refresh:
             if statement:
-                db.execute("INSERT OR REPLACE INTO statements VALUES (?, ?, ?, ?)",
-                           (path.name, statement["card"], statement["due"], statement["amount"]))
+                db.execute("""
+                    INSERT OR REPLACE INTO statements (source, card, due, amount_cents, bill_id)
+                    VALUES (?, ?, ?, ?, ?)
+                """, (path.name, statement["card"], statement["due"], statement["amount"],
+                      matches[0].get("bill_id")))
             else:
                 db.execute("INSERT OR IGNORE INTO statements(source) VALUES (?)", (path.name,))
         if statement:

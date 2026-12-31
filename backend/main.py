@@ -82,7 +82,7 @@ async def invalid_input(request: Request, exc: RequestValidationError):
     if request.method == "GET":
         return await request_validation_exception_handler(request, exc)
     if request.method == "POST":
-        return JSONResponse({"detail": f"Select up to {MAX_FILES} CSV files and preview them before importing."}, 400)
+        return JSONResponse({"detail": f"Select up to {MAX_FILES} files and preview them before importing."}, 400)
     return JSONResponse({"detail": "Invalid plan"}, 400)
 
 
