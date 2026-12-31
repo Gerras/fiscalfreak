@@ -20,6 +20,7 @@ import { Review } from "./pages/Review";
 import { Savings } from "./pages/Savings";
 import { Spending, SpendingSummary, useSpending } from "./pages/Spending";
 import { spendingLink } from "./pages/urlFilters";
+import { Settings } from "./settings/Settings";
 import { HouseholdGate } from "./setup/Setup";
 import { money, monthLabel } from "./utils";
 
@@ -33,6 +34,7 @@ const tabs = [
   ["monthly", "Monthly"],
   ["savings", "Savings & Investments"],
   ["review", "Review"],
+  ["settings", "Settings"],
 ] as const;
 
 function currentTab() {
@@ -78,6 +80,7 @@ function SummaryCards({ data }: { data: Dashboard }) {
   );
 }
 
+/** Keep dashboard editors mounted while navigating between tabs. */
 function DashboardView({ data }: { data: Dashboard }) {
   const [selected, select] = useState(currentTab);
   const spending = useSpending(data, selected === "spending");
@@ -135,6 +138,7 @@ function DashboardView({ data }: { data: Dashboard }) {
     monthly: <Monthly />,
     savings: <Savings />,
     review: <Review data={data} active={selected === "review"} />,
+    settings: <Settings active={selected === "settings"} />,
   };
 
   return (

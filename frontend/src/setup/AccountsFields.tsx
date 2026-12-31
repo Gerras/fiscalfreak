@@ -1,8 +1,11 @@
+import { useContext } from "react";
 import type { AccountDraft } from "../api/generated";
 import { Button } from "../components/ui";
 import { rowValidators } from "../forms/drafts";
 import { withFieldGroup } from "../forms/form";
+import { AccountRemoval } from "./AccountRemoval";
 import { balanceError, cardDay, dateError, newAccount } from "./accountDraft";
+import { SavedPlanContext } from "./SavedPlanContext";
 
 const accountLimit = 100;
 
@@ -10,8 +13,11 @@ const accountLimit = 100;
 const AccountFields = withFieldGroup({
   defaultValues: { accounts: [] as AccountDraft[] },
   props: { index: 0 },
-  render: ({ group, index }) => {
+  /** Keep the type of a saved account and offer only types that can be added independently. */
+  render: function AccountForm({ group, index }) {
+    const saved = useContext(SavedPlanContext);
     const row = `accounts[${index}]` as const;
+    const original = saved?.accounts.find((account) => account.id === group.getFieldValue(row)?.id);
     return (
       <div className="grid items-start gap-3 sm:grid-cols-2">
         <group.AppField
@@ -42,11 +48,11 @@ const AccountFields = withFieldGroup({
           }}
         >
           {(field) => (
-            <field.SelectField label="Account type">
+            <field.SelectField label="Account type" disabled={!!original}>
               <option value="chequing">Chequing</option>
               <option value="cash">Cash</option>
               <option value="savings">Savings</option>
-              <option value="card">Credit card</option>
+              {(!saved || original?.kind === "card") && <option value="card">Credit card</option>}
               <option value="other">Other</option>
             </field.SelectField>
           )}
@@ -164,7 +170,7 @@ export const AccountsFields = withFieldGroup({
                 >
                   Move up
                 </Button>
-                <Button onClick={() => void accounts.removeValue(index)}>Remove</Button>
+                <AccountRemoval id={id} remove={() => void accounts.removeValue(index)} />
               </div>
             </fieldset>
           ))}

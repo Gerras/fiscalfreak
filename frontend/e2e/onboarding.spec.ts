@@ -1,10 +1,11 @@
 import { expect, test } from "./fixtures";
 import { Plan } from "./pages/plan";
+import { Settings } from "./pages/settings";
 import { Wizard } from "./pages/wizard";
 
 test.use({ mode: "empty" });
 
-test("save, revise and finish a first plan, then reopen it without browser state", async ({
+test("finish a first plan and persist a reserve change through Settings", async ({
   page,
   browser,
   serverOrigin,
@@ -29,5 +30,17 @@ test("save, revise and finish a first plan, then reopen it without browser state
   await plan.acknowledgeAndFinish();
   await plan.expectDashboard("$100.00");
   await plan.expectOpeningSavings("1200.00");
-  await plan.reopenDashboard(browser, serverOrigin, "$100.00");
+
+  const settings = new Settings(page);
+  await settings.openSavings();
+  await expect(settings.reserve).toHaveValue("500.00");
+  await settings.saveReserve("625.25");
+  await expect(settings.monthlyReserve).toHaveValue("625.25");
+
+  await Plan.reopenDashboard(browser, serverOrigin, async (freshPage) => {
+    await new Plan(freshPage).expectDashboard("$100.00");
+    const reopened = new Settings(freshPage);
+    await reopened.openSavings();
+    await expect(reopened.reserve).toHaveValue("625.25");
+  });
 });

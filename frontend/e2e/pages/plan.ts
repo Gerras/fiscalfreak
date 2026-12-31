@@ -178,15 +178,19 @@ export class Plan {
     );
   }
 
-  /** Request setup in a clean context to verify durable completion on the same server. */
-  async reopenDashboard(browser: Browser, serverOrigin: string, budget: string) {
-    await test.step("Reopen from a new browser context", async () => {
+  /** Request setup in a fresh context and close it after checking the saved dashboard. */
+  static async reopenDashboard(
+    browser: Browser,
+    serverOrigin: string,
+    check: (page: Page) => Promise<void>,
+  ) {
+    await test.step("Reopen the saved plan in a fresh browser context", async () => {
       const context = await browser.newContext({ baseURL: serverOrigin, serviceWorkers: "block" });
       try {
         await restrictToServer(context, serverOrigin);
         const page = await context.newPage();
         await page.goto("/#setup");
-        await new Plan(page).expectDashboard(budget);
+        await check(page);
       } finally {
         await context.close();
       }

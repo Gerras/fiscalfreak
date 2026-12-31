@@ -6,6 +6,7 @@ import { Review } from "../src/pages/Review";
 import { dashboard, review } from "./fixtures";
 import { renderPage } from "./render";
 import { server } from "./server";
+import { createSettingsPlan, installSettings } from "./settingsFixtures";
 
 /** Exercise the status picker with the same props as the active budget tab. */
 async function budget(path = "/#budget") {
@@ -35,10 +36,17 @@ test("a budget bookmark overrides the saved filter and All statuses clears it", 
 });
 
 test("keyboard navigation moves focus to the new tab and removes stale filters", async () => {
+  installSettings(createSettingsPlan());
   const { user } = renderPage("/?status=active#budget");
   const tab = await screen.findByRole("tab", { selected: true });
   tab.focus();
   await user.keyboard("{End}");
+  expect(await screen.findByRole("tab", { name: "Settings", selected: true })).toHaveFocus();
+  expect(location.hash).toBe("#settings");
+  expect(location.search).toBe("");
+  expect(await screen.findByRole("button", { name: "Edit Household" })).toBeVisible();
+
+  await user.keyboard("{ArrowLeft}");
   expect(await screen.findByRole("tab", { name: /Review/, selected: true })).toHaveFocus();
   expect(location.hash).toBe("#review");
   expect(location.search).toBe("");

@@ -37,11 +37,13 @@ function TextField({
   label,
   maxLength,
   digitsOnly,
+  readOnly,
   error: serverError,
 }: {
   label: string;
   maxLength?: number;
   digitsOnly?: boolean;
+  readOnly?: boolean;
   error?: string;
 }) {
   const { field, control, error } = useControl<string>(serverError);
@@ -54,6 +56,7 @@ function TextField({
         {...control}
         className={inputClass}
         maxLength={maxLength}
+        readOnly={readOnly}
         inputMode={digitsOnly ? "numeric" : "text"}
         value={field.state.value}
         onChange={(event) => {
@@ -138,7 +141,15 @@ function DateField({
 }
 
 /** Use the option's stable ID as the selected value. */
-function SelectField({ label, children }: { label: string; children: ReactNode }) {
+function SelectField({
+  label,
+  children,
+  disabled,
+}: {
+  label: string;
+  children: ReactNode;
+  disabled?: boolean;
+}) {
   const { field, control, error } = useControl<string>();
   return (
     <div className="grid min-w-0 gap-1">
@@ -147,6 +158,7 @@ function SelectField({ label, children }: { label: string; children: ReactNode }
       </label>
       <Select
         {...control}
+        disabled={disabled}
         value={field.state.value}
         onChange={(event) => field.handleChange(event.currentTarget.value)}
       >

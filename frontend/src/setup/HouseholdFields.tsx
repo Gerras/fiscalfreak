@@ -1,7 +1,8 @@
-import { useId, useState } from "react";
+import { useContext, useId, useState } from "react";
 import type { HouseholdDraft } from "../api/generated";
 import { Select } from "../components/ui";
 import { withFieldGroup } from "../forms/form";
+import { SavedPlanContext } from "./SavedPlanContext";
 
 /** Match the reporting cycle to days present in every month. */
 export function cycleDay({ value }: { value: string }) {
@@ -28,6 +29,7 @@ export const HouseholdFields = withFieldGroup({
   defaultValues: newHousehold,
   /** Recover the grouping choice from the saved day and clear it when returning to months. */
   render: function HouseholdForm({ group }) {
+    const saved = useContext(SavedPlanContext);
     const groupingId = useId();
     const [custom, setCustom] = useState(() => !!group.getFieldValue("cycleDay"));
     return (
@@ -47,7 +49,13 @@ export const HouseholdFields = withFieldGroup({
           <p className="rounded-lg bg-paper px-3 py-2 text-sm">Canadian dollar (CAD)</p>
         </div>
         <group.AppField name="firstMonth" validators={{ onChange: planningMonth }}>
-          {(field) => <field.DateField monthOnly label="First planning month" maxLength={16} />}
+          {(field) =>
+            saved ? (
+              <field.TextField label="First planning month" readOnly />
+            ) : (
+              <field.DateField monthOnly label="First planning month" maxLength={16} />
+            )
+          }
         </group.AppField>
         <div className="grid items-start gap-3 rounded-xl border border-line p-4 sm:col-span-2 sm:grid-cols-2">
           <label htmlFor={groupingId} className="grid gap-1 text-sm font-medium">
