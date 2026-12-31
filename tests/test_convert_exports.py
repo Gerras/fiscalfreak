@@ -83,6 +83,21 @@ def test_migrated_visa_import_matches_the_historical_ledger_identity(tmp_path):
     assert (rows, coverage) == load_file(source)
 
 
+@pytest.mark.parametrize("provider, row, field", [
+    pytest.param("scotia-visa", visa_row("2345"), "Associated card number", id="visa"),
+    pytest.param("bmo", bmo_row(), "Card #", id="bmo"),
+])
+def test_distinct_card_numbers_cannot_share_one_account_across_files(tmp_path, provider, row, field):
+    accounts = [mapping("card", provider, "2345")]
+    first, second = tmp_path / "first.csv", tmp_path / "second.csv"
+    write_export(first, [row])
+    write_export(second, [{**row, field: "1" * 12 + "2345"}])
+    seen = {}
+    read_csv(first, accounts, seen)
+    with pytest.raises(ValueError, match="Ambiguous"):
+        read_csv(second, accounts, seen)
+
+
 def test_rogers_cards_with_one_statement_keep_distinct_ids(tmp_path):
     source = tmp_path / "cards.csv"
     write_export(source, [rogers_row("3456"), rogers_row("4567")])
