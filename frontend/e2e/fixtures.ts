@@ -13,8 +13,8 @@ const startupMs = 15_000;
 const shutdownMs = 5_000;
 const cleanupRetries = 3;
 
-/** Choose the existing dashboard data or the untouched result of database initialization. */
-type Mode = "seeded" | "empty";
+/** Start with dashboard data, a household ready to import, or an untouched database. */
+type Mode = "seeded" | "imports" | "empty";
 
 /** Keep the server alive for the callback and wait for its handles to close before cleanup. */
 export async function withServer(
