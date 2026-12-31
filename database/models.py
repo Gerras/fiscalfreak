@@ -180,6 +180,7 @@ statements = Table(
     Column("card", Text),
     Column("due", Text),
     Column("amount_cents", Integer),
+    Column("bill_id", Text, ForeignKey("bills.id")),
 )
 
 report_options = Table(

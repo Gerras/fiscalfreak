@@ -131,7 +131,8 @@ def test_imports_use_saved_account_mapping_and_keep_archived_evidence(migrated_d
         """)
         connection.exec_driver_sql("INSERT INTO statement_cards VALUES ('card', 'card-bill')")
         connection.exec_driver_sql("""
-            INSERT INTO statements VALUES ('old.pdf', 'Joint card', '2027-01-15', 2000)
+            INSERT INTO statements (source, card, due, amount_cents)
+            VALUES ('old.pdf', 'Joint card', '2027-01-15', 2000)
         """)
         connection.exec_driver_sql("INSERT INTO balances VALUES ('2027-01-03', 1000)")
 

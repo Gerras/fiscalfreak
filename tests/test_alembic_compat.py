@@ -36,7 +36,7 @@ def household_data(db):
         finance_db.read_savings(db),
         list(db.execute("SELECT * FROM monthly_payments")),
         list(db.execute("SELECT * FROM balances ORDER BY date")),
-        list(db.execute("SELECT * FROM statements ORDER BY source")),
+        list(db.execute("SELECT source, card, due, amount_cents FROM statements ORDER BY source")),
         analyze.read_report(db)[0],
     )
 
@@ -67,7 +67,8 @@ def legacy_source(tmp_path):
             INSERT INTO savings_entries VALUES ('accounts', 0, 'Cash', 25000),
                                                 ('allocations', 0, 'Travel', 5000);
             INSERT INTO balances VALUES ('2027-02-12', 35000), ('2027-03-10', 40000);
-            INSERT INTO statements VALUES ('sample.pdf', 'Shared card', '2027-03-19', 1250);
+            INSERT INTO statements (source, card, due, amount_cents)
+                VALUES ('sample.pdf', 'Shared card', '2027-03-19', 1250);
             INSERT INTO monthly_payments VALUES (1, '2027-01', 'Confirmed');
         """)
         finance_db.write_plan(db, "2027-02", 2, {"include-0": False})
@@ -140,6 +141,7 @@ def assert_active_profile(expected):
         assert snapshot["paidThrough"] == "2027-01"
         assert snapshot["remaining"] == [0, None]
         assert snapshot["statements"] == [{"card": "Shared card", "due": "2027-03-19", "amount": 1250}]
+        assert db.execute("SELECT bill_id FROM statements").fetchone()[0] is None
         assert finance_db.read_plans(db)["2027-03"] == {
             "revision": 3, "plan": {"remaining-0": 0, "amount-0": 15000, "reserve": 5000},
         }
@@ -148,6 +150,34 @@ def assert_active_profile(expected):
         assert report["net"] == 1250
         assert report["forecast"]["monthly"] == 950
         return snapshot
+
+
+def test_statement_upgrade_keeps_legacy_evidence_unlinked_and_tracks_bill_renames(legacy_source, monkeypatch):
+    path, _ = legacy_source
+    monkeypatch.setattr(finance_db, "DB", path)
+    monkeypatch.setattr(finance_db, "DATA_DIR", path.parent)
+    assert finance_db.upgrade() == HEAD
+    with finance_db.session(write=True) as db:
+        db.execute("""
+            INSERT INTO bills (id, position, name)
+            VALUES ('first', 0, 'Shared card'), ('second', 1, 'Shared card')
+        """)
+        db.execute("""
+            INSERT INTO statements (source, card, due, amount_cents, bill_id)
+            VALUES ('new.pdf', 'Shared card', '2027-04-18', 2500, 'second')
+        """)
+        db.execute("UPDATE bills SET name='Travel' WHERE id='second'")
+        with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
+            db.execute("UPDATE statements SET bill_id='missing'")
+    with finance_db.session() as db:
+        rows = db.execute("""
+            SELECT source, card, due, amount_cents, bill_id, bills.name
+            FROM statements LEFT JOIN bills ON bill_id=bills.id ORDER BY source
+        """)
+        assert [tuple(row) for row in rows] == [
+            ("new.pdf", "Shared card", "2027-04-18", 2500, "second", "Travel"),
+            ("sample.pdf", "Shared card", "2027-03-19", 1250, None, None),
+        ]
 
 
 def test_active_profile_upgrade_preserves_monthly_links_and_recoverable_snapshot(
