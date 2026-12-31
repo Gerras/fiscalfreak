@@ -123,15 +123,18 @@ export function MonthlyBills({
         center: true,
         headerClassName: "px-2",
         value: ({ i }) => Number(fields[`${field}-${i}`]),
-        cell: ({ name, i }) => (
-          <input
-            type="checkbox"
-            data-field={`${field}-${i}`}
-            aria-label={`${name} ${label}`}
-            checked={Boolean(fields[`${field}-${i}`])}
-            onChange={(event) => change(`${field}-${i}`, event.target.checked)}
-          />
-        ),
+        cell: ({ name, i, position }) =>
+          field === "carry" && source.billDefaults[position].schedule ? (
+            <span className="text-xs text-muted">Scheduled</span>
+          ) : (
+            <input
+              type="checkbox"
+              data-field={`${field}-${i}`}
+              aria-label={`${name} ${label}`}
+              checked={Boolean(fields[`${field}-${i}`])}
+              onChange={(event) => change(`${field}-${i}`, event.target.checked)}
+            />
+          ),
       }),
     ),
   ];

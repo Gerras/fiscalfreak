@@ -23,13 +23,13 @@ export async function openSavings(draft: Partial<OnboardingDraft> = {}) {
     amount,
     remaining,
   }: Omit<ContributionDraft, "id">) {
-    await user.click(PlanDriver.button("Add contribution"));
-    const row = PlanDriver.addedRow(/^Contribution \d+$/);
-    await user.type(row.getByLabelText("Contribution name"), name);
+    await user.click(PlanDriver.button("Add savings transfer"));
+    const row = PlanDriver.addedRow(/^Savings transfer \d+$/);
+    await user.type(row.getByLabelText("What are you saving for?"), name);
     await user.selectOptions(row.getByLabelText("From account"), sourceId);
     await user.selectOptions(row.getByLabelText(/To account/), destinationId);
     await user.type(row.getByLabelText(/Transfer date/), due);
-    await user.type(row.getByLabelText(/Planned amount/), amount);
+    await user.type(row.getByLabelText(/Total to save/), amount);
     await user.type(row.getByLabelText(/Still to transfer/), remaining);
     return row;
   }

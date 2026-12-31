@@ -57,7 +57,7 @@ test("reordering and removing preserve row identity, links and errors", async ()
   const { user, submit, proceed } = openEditor([salary, contract]);
   const second = within(screen.getByRole("group", { name: "Income source 2" }));
   const amount = second.getByRole("textbox", { name: "Take-home pay (CAD)" });
-  await user.type(amount, ".999");
+  await user.type(amount, ".");
   await user.click(second.getByRole("button", { name: "Move up" }));
   const first = within(screen.getByRole("group", { name: "Income source 1" }));
   expect(first.getByRole("textbox", { name: "Take-home pay (CAD)" })).toBe(amount);
@@ -78,11 +78,11 @@ test("reordering and removing preserve row identity, links and errors", async ()
 test("a server error follows its row across a move until the rejected amount changes", async () => {
   const { user, proceed } = openEditor([salary, contract], true);
   await user.click(proceed);
-  const amount = screen.getByDisplayValue("2500.00");
+  const amount = screen.getByDisplayValue("2,500.00");
   expect(amount).toHaveAccessibleDescription("Check this amount.");
   await user.click(screen.getAllByRole("button", { name: "Move up" })[1]);
   expect(amount).toHaveAccessibleDescription("Check this amount.");
-  expect(screen.getByDisplayValue("50")).toBeValid();
+  expect(screen.getByDisplayValue("50.00")).toBeValid();
   await user.click(screen.getAllByRole("button", { name: "Remove" })[0]);
   expect(amount).toHaveAccessibleDescription("Check this amount.");
   await user.type(amount, "{Backspace}1");

@@ -7,6 +7,7 @@ from sqlalchemy import delete, insert, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 import finance_db
+from plan_calculations import REPEATED_BILLS
 from database.models import (
     AccountBalance, Bill, BillMonth, Commitment, Contribution, Household, Income, MonthlyPlan,
     PlanAccount, Service, StatementCard, accounts,
@@ -58,6 +59,12 @@ def cost_values(connection, month):
         cards.setdefault(row.bill_id, []).append(row.account_id)
 
     def details(cost, occurrence):
+        if cost and cost.frequency in REPEATED_BILLS:
+            return dict(
+                amount=money(cost.amount_cents), remaining=money(occurrence.remaining_cents),
+                frequency=cost.frequency, estimated=bool(cost.estimated), due=cost.first_due or "",
+                day=str(cost.due_day or ""), secondDay=str(cost.second_day or ""),
+            )
         return dict(
             amount=money(occurrence.amount_cents if occurrence else cost.amount_cents),
             remaining=money(occurrence.remaining_cents) if occurrence else "",

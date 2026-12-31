@@ -1,10 +1,12 @@
+import { useId, useState } from "react";
 import type { HouseholdDraft } from "../api/generated";
+import { Select } from "../components/ui";
 import { withFieldGroup } from "../forms/form";
 
 /** Match the reporting cycle to days present in every month. */
 export function cycleDay({ value }: { value: string }) {
   if (value && !/^(?:0?[1-9]|1\d|2[0-8])$/.test(value)) {
-    return "Enter a day from 1 to 28 or leave this blank for calendar months.";
+    return "Enter a day from 1 to 28.";
   }
 }
 
@@ -24,35 +26,65 @@ export const newHousehold: HouseholdDraft = {
 /** Edit the household display name and reporting period as a single section. */
 export const HouseholdFields = withFieldGroup({
   defaultValues: newHousehold,
-  render: ({ group }) => (
-    <div className="grid gap-4 sm:grid-cols-2">
-      <div className="sm:col-span-2">
-        <group.AppField
-          name="name"
-          validators={{
-            onChange: ({ value }) => (value.trim() ? undefined : "Enter a household name."),
-          }}
-        >
-          {(field) => <field.TextField label="Household name" maxLength={120} />}
+  /** Recover the grouping choice from the saved day and clear it when returning to months. */
+  render: function HouseholdForm({ group }) {
+    const groupingId = useId();
+    const [custom, setCustom] = useState(() => !!group.getFieldValue("cycleDay"));
+    return (
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="sm:col-span-2">
+          <group.AppField
+            name="name"
+            validators={{
+              onChange: ({ value }) => (value.trim() ? undefined : "Enter a household name."),
+            }}
+          >
+            {(field) => <field.TextField label="Household name" maxLength={120} />}
+          </group.AppField>
+        </div>
+        <div>
+          <p className="mb-1 text-sm font-medium">Currency</p>
+          <p className="rounded-lg bg-paper px-3 py-2 text-sm">Canadian dollar (CAD)</p>
+        </div>
+        <group.AppField name="firstMonth" validators={{ onChange: planningMonth }}>
+          {(field) => <field.DateField monthOnly label="First planning month" maxLength={16} />}
         </group.AppField>
+        <div className="grid items-start gap-3 rounded-xl border border-line p-4 sm:col-span-2 sm:grid-cols-2">
+          <label htmlFor={groupingId} className="grid gap-1 text-sm font-medium">
+            How should we group spending?
+            <Select
+              id={groupingId}
+              value={custom ? "custom" : "calendar"}
+              onChange={(event) => {
+                const useCustom = event.currentTarget.value === "custom";
+                setCustom(useCustom);
+                if (!useCustom) {
+                  group.setFieldValue("cycleDay", "");
+                }
+              }}
+            >
+              <option value="calendar">Calendar months</option>
+              <option value="custom">Custom</option>
+            </Select>
+          </label>
+          {custom && (
+            <group.AppField
+              name="cycleDay"
+              validators={{
+                onChange: ({ value }) =>
+                  value ? cycleDay({ value }) : "Enter the day your cycle ends.",
+              }}
+            >
+              {(field) => <field.TextField label="Cycle end day (1–28)" digitsOnly maxLength={2} />}
+            </group.AppField>
+          )}
+          <p className="text-sm text-muted sm:col-span-2">
+            {custom
+              ? "For example, a cycle ending on the 17th runs from the 18th of the previous month through the 17th."
+              : "Each month runs from the first day through the last day."}
+          </p>
+        </div>
       </div>
-      <div>
-        <p className="mb-1 text-sm font-medium">Currency</p>
-        <p className="rounded-lg bg-paper px-3 py-2 text-sm">Canadian dollar (CAD)</p>
-      </div>
-      <group.AppField name="firstMonth" validators={{ onChange: planningMonth }}>
-        {(field) => <field.TextField label="First planning month (YYYY-MM)" maxLength={16} />}
-      </group.AppField>
-      <fieldset className="grid min-w-0 gap-2 rounded-xl border border-line p-4 sm:col-span-2">
-        <legend className="px-1 font-medium">How should we group spending?</legend>
-        <p className="text-sm text-muted">
-          Leave the day blank for calendar months. For a custom cycle, choose the day each cycle
-          ends.
-        </p>
-        <group.AppField name="cycleDay" validators={{ onChange: cycleDay }}>
-          {(field) => <field.TextField label="Cycle end day (1–28)" maxLength={8} />}
-        </group.AppField>
-      </fieldset>
-    </div>
-  ),
+    );
+  },
 });

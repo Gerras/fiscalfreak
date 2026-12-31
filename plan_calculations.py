@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from datetime import date
 
 MAX_CENTS = 10**12
+REPEATED_BILLS = {"weekly", "biweekly", "twice-monthly"}
 COST_MONTHS = {"monthly": 1, "quarterly": 3, "annual": 12}
 
 
@@ -70,6 +71,27 @@ def pay_dates(month, source):
             raise ValueError("Expected distinct pay days")
         return sorted(dates)
     raise ValueError("Invalid income schedule")
+
+
+def bill_dates(month, commitment):
+    """Use the same weekday, fortnight and month-end rules as income."""
+    return pay_dates(month, dict(
+        frequency=commitment["frequency"], payday=commitment.get("first_due"),
+        day=commitment.get("due_day"), second_day=commitment.get("second_day"),
+    ))
+
+
+def _payments(month, commitment, item):
+    """Apply money already paid to the earliest instalments first."""
+    dates = bill_dates(month, commitment)
+    amount = _amount(commitment["amount_cents"], "payment")
+    if item["amount_cents"] != amount * len(dates):
+        raise ValueError("Bill total does not match its schedule")
+    paid = item["amount_cents"] - item["remaining_cents"]
+    for number, due in enumerate(dates, start=1):
+        applied = min(paid, amount)
+        yield dict(item, due=due, payment_number=number, amount_cents=amount, remaining_cents=amount - applied)
+        paid -= applied
 
 
 def prorate_cents(amount_cents, months):
@@ -205,16 +227,29 @@ def _costs_and_bills(first, accounts, commitments, bills, bill_months, services,
             _day(first, commitment["due_day"])
         amount = _amount(commitment.get("amount_cents"), "commitment")
         frequency = commitment.get("frequency")
-        if bill and bill["id"] in obligations:
-            amount = obligations[bill["id"]]["amount_cents"]
+        if frequency in REPEATED_BILLS:
+            if not bill or service:
+                raise ValueError("Expected a standalone bill")
+            monthly = obligations[bill["id"]]["amount_cents"]
+        else:
+            if bill and bill["id"] in obligations:
+                amount = obligations[bill["id"]]["amount_cents"]
+            monthly = monthly_equivalent(amount, frequency)
         estimated = _flag(commitment.get("estimated"), "estimate", optional=True)
         costs.append(dict(
             commitment_id=key, bill_id=bill["id"] if bill else None,
             service_id=service["id"] if service else None, frequency=frequency,
-            amount_cents=amount, monthly_cents=monthly_equivalent(amount, frequency),
+            amount_cents=amount, monthly_cents=monthly,
             estimated=estimated,
         ))
-    return costs, list(obligations.values())
+    payments = []
+    for key, item in obligations.items():
+        cost = commitments.get(bills[key].get("commitment_id"))
+        if cost and cost["frequency"] in REPEATED_BILLS:
+            payments.extend(_payments(first.isoformat()[:7], cost, item))
+        else:
+            payments.append(item)
+    return costs, payments
 
 
 def _contributions(first, contributions, accounts, cards):

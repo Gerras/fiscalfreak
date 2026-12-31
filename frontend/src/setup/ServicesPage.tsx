@@ -1,10 +1,12 @@
 import type { AccountDraft, BillDraft, ServiceDraft } from "../api/generated";
 import { Button } from "../components/ui";
-import { rowValidators } from "../forms/drafts";
+import { cadToCents, rowValidators } from "../forms/drafts";
 import { withFieldGroup } from "../forms/form";
+import { money } from "../utils";
 import { AccountOptions, CostFields, emptyCost } from "./CostFields";
 import { PlanRows } from "./PlanRows";
 import type { PlanSection } from "./planDraft";
+import { canLinkBill } from "./planValues";
 
 /** Start with an unassigned service and no duplicate cost. */
 function newService(): ServiceDraft {
@@ -22,8 +24,10 @@ export const ServicesPage = withFieldGroup({
           {(section) => (
             <div className="space-y-4">
               <p className="text-sm text-muted">
-                Link a service to its bill to count it once. A card subscription adds a cost to your
-                forecast. The card statement covers its cash payment.
+                If you already entered Internet under Bills, choose that bill here to count it once.
+                For a new expense, such as a streaming subscription, enter its own payment details.
+                {bills.some((bill) => bill.cardIds.length === 0 && !canLinkBill(bill)) &&
+                  " Bills with multiple payments a month are already included. Leave them off this page."}
               </p>
               <PlanRows
                 section={section}
@@ -38,7 +42,7 @@ export const ServicesPage = withFieldGroup({
                   const row = `rows[${index}]` as const;
                   const available = bills.filter(
                     (bill) =>
-                      bill.cardIds.length === 0 &&
+                      canLinkBill(bill) &&
                       !section.rows.some(
                         (item) => item.id !== service.id && item.billId === bill.id,
                       ),
@@ -48,7 +52,7 @@ export const ServicesPage = withFieldGroup({
                     (a) => a.id === service.paymentId && a.kind === "card",
                   );
                   return (
-                    <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="grid items-start gap-3 sm:grid-cols-2">
                       <group.AppField
                         name={`${row}.name`}
                         validators={rowValidators(({ value }) =>
@@ -60,9 +64,9 @@ export const ServicesPage = withFieldGroup({
                       <group.AppField
                         name={`${row}.billId`}
                         validators={rowValidators(({ value }) =>
-                          !value || linked
+                          !value || available.some((bill) => bill.id === value)
                             ? undefined
-                            : "Choose an available bill or enter a separate service.",
+                            : "Choose a bill or enter a new expense.",
                         )}
                         listeners={{
                           onChange: ({ value }) => {
@@ -76,8 +80,8 @@ export const ServicesPage = withFieldGroup({
                         }}
                       >
                         {(field) => (
-                          <field.SelectField label="Link to bill">
-                            <option value="">Separate service</option>
+                          <field.SelectField label="Already entered under Bills?">
+                            <option value="">No, enter a new expense</option>
                             {service.billId && !linked && (
                               <option value={service.billId} disabled>
                                 Bill unavailable
@@ -93,8 +97,10 @@ export const ServicesPage = withFieldGroup({
                       </group.AppField>
                       {linked && (
                         <p className="text-sm text-muted sm:col-span-2">
-                          {linked.name} · {linked.amount} CAD · {linked.frequency} ·{" "}
-                          {accounts.find((a) => a.id === linked.fundingId)?.name}
+                          Using {linked.name} · {money(cadToCents(linked.amount))} ·{" "}
+                          {linked.frequency} ·{" "}
+                          {accounts.find((a) => a.id === linked.fundingId)?.name}. This adds no
+                          second payment.
                         </p>
                       )}
                       {!service.billId && (
@@ -119,6 +125,12 @@ export const ServicesPage = withFieldGroup({
                               </field.SelectField>
                             )}
                           </group.AppField>
+                          {card && (
+                            <p className="text-sm text-muted sm:col-span-2">
+                              This charge counts in your forecast. The card statement covers the
+                              payment from your bank account.
+                            </p>
+                          )}
                           {card && (service.due || service.remaining) && (
                             <div className="sm:col-span-2">
                               <p className="text-sm text-muted">
@@ -135,7 +147,8 @@ export const ServicesPage = withFieldGroup({
                             </div>
                           )}
                           <CostFields
-                            key={row}
+                            key={`${row}-${service.paymentId}`}
+                            bill={undefined}
                             statement={false}
                             awaiting={false}
                             form={group}

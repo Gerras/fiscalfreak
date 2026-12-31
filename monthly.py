@@ -7,9 +7,10 @@ import re
 from sqlalchemy import func, select
 
 from database.models import (
-    AccountBalance, Bill, BillMonth, Contribution, Household, MonthlyPlan, PlanAccount, StatementCard,
+    AccountBalance, Bill, BillMonth, Commitment, Contribution, Household, MonthlyPlan, PlanAccount, StatementCard,
 )
 import finance_db
+from plan_calculations import REPEATED_BILLS
 
 
 def minor_units(value):
@@ -22,7 +23,11 @@ def _bill_defaults(connection, snapshot):
     """Keep original override keys for migrated bills and use saved positions for new bills."""
     names, defaults = [], []
     card = select(StatementCard.bill_id).where(StatementCard.bill_id == Bill.id).exists()
-    bills = select(Bill, card.label("card"), PlanAccount.spending).outerjoin(
+    bills = select(Bill, card.label("card"), PlanAccount.spending, Commitment.frequency,
+                   Commitment.amount_cents, Commitment.effective_from, Commitment.first_due,
+                   Commitment.due_day, Commitment.second_day).outerjoin(
+        Commitment, Commitment.id == Bill.commitment_id
+    ).outerjoin(
         PlanAccount, PlanAccount.id == Bill.funding_id
     ).order_by(Bill.position)
     for row in connection.execute(bills).mappings():
@@ -31,6 +36,12 @@ def _bill_defaults(connection, snapshot):
         defaults.append(dict(index=index, card=bool(row["card"]), spending=row["spending"] != 0,
                              midmonth=bool(row["midmonth"]), include=bool(row["included"]),
                              carry=bool(row["carry"]), excludeFrom=row["exclude_from"]))
+        if row["frequency"] in REPEATED_BILLS:
+            defaults[-1]["schedule"] = dict(
+                frequency=row["frequency"], start=row["effective_from"][:7], amount=row["amount_cents"],
+                due=row["first_due"] or "", day=str(row["due_day"] or ""),
+                secondDay=str(row["second_day"] or ""),
+            )
 
     # A predecessor database may have amounts without a corresponding household profile.
     # Only identify the slots that actually exist, without borrowing example bill names.

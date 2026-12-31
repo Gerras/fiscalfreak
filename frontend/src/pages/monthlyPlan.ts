@@ -1,4 +1,5 @@
 import type { MonthlyData, MonthlyPlan, MonthlySnapshot } from "../api/generated";
+import { describeDays, paymentDays } from "../forms/schedule";
 import { money, monthLabel } from "../utils.ts";
 
 /** Explicit edits for one month. */
@@ -65,6 +66,8 @@ export function defaultPlan(source: MonthlySnapshot, plans: Plans, month: string
   source.names.forEach((name, position) => {
     const defaults = source.billDefaults[position];
     const i = defaults.index;
+    const schedule = defaults.schedule;
+    const days = schedule && month >= schedule.start ? paymentDays(month, schedule) : [];
     const saved = local?.[i];
     const card = defaults.card;
     base[`midmonth-${i}`] = previous(`midmonth-${i}`, defaults.midmonth);
@@ -72,14 +75,23 @@ export function defaultPlan(source: MonthlySnapshot, plans: Plans, month: string
       `include-${i}`,
       defaults.include && (!defaults.excludeFrom || month < defaults.excludeFrom),
     );
-    base[`carry-${i}`] = previous(`carry-${i}`, defaults.carry);
+    base[`carry-${i}`] = !schedule && previous(`carry-${i}`, defaults.carry);
     // An annual or quarterly bill may have no occurrence in the initial plan.
-    if (!saved && imported.length === 0 && month === source.initialMonth && !card) {
+    if (
+      !saved &&
+      imported.length === 0 &&
+      (month === source.initialMonth || (schedule && month < schedule.start)) &&
+      !card
+    ) {
       notes.push("Not due this month");
       return;
     }
     let amount = saved ? saved.amount : (imported[i] ?? null);
     let note = saved?.due ? `Due ${saved.due}` : "";
+    if (schedule && days.length > 0 && (saved || amount == null)) {
+      amount ??= schedule.amount * days.length;
+      note = `Due ${describeDays(month, days)} · ${money(schedule.amount)} each`;
+    }
     const matches = source.statements.filter((s) => s.card === name && s.due.startsWith(month));
     if (card && matches.length === 1) {
       amount = matches[0].amount;

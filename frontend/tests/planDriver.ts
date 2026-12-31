@@ -46,8 +46,8 @@ export async function open(page: OnboardingState["page"], draft: Partial<Onboard
     await user.type(source.getByLabelText("Source"), name);
     await user.selectOptions(source.getByLabelText("Deposit account"), accountId);
     await user.selectOptions(source.getByLabelText("Pay schedule"), "twice-monthly");
-    await user.type(source.getByLabelText("Pay day (1–31)"), day);
-    await user.type(source.getByLabelText("Second pay day (1–31)"), secondDay);
+    await user.selectOptions(source.getByLabelText("Pay day (1–31)"), day);
+    await user.selectOptions(source.getByLabelText("Second pay day (1–31)"), secondDay);
     await user.type(source.getByLabelText(/Take-home pay/), amount);
   }
 
@@ -64,7 +64,7 @@ export async function open(page: OnboardingState["page"], draft: Partial<Onboard
     await user.type(bill.getByLabelText("Bill name"), name);
     await user.selectOptions(bill.getByLabelText("Funding account"), fundingId);
     await user.selectOptions(bill.getByLabelText("Frequency"), frequency);
-    await user.type(bill.getByLabelText(/Amount \(CAD/), amount);
+    await user.type(bill.getByLabelText(/Full amount \(CAD/), amount);
     await user.type(bill.getByLabelText(/Due date/), due);
     return bill;
   }
@@ -98,9 +98,14 @@ export async function open(page: OnboardingState["page"], draft: Partial<Onboard
   ) {
     await user.selectOptions(service.getByLabelText("Payment account"), paymentId);
     await user.selectOptions(service.getByLabelText("Frequency"), frequency);
-    await user.type(service.getByLabelText(/Amount \(CAD/), amount);
+    await user.type(service.getByLabelText(/Full amount \(CAD/), amount);
     await user.type(service.getByLabelText(/Due date/), due);
-    await user.type(service.getByLabelText(/Remaining/), remaining);
+    const paid = remaining === "0" ? "Paid" : "Partly paid";
+    const name = remaining === amount ? "Unpaid" : paid;
+    await user.click(service.getByRole("radio", { name }));
+    if (name === "Partly paid") {
+      await user.type(service.getByLabelText(/Still to pay/), remaining);
+    }
   }
 
   return {

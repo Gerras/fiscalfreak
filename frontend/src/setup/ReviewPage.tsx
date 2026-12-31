@@ -1,5 +1,6 @@
 import type { FinishedPlan, OnboardingReview, ReviewIssue } from "../api/generated";
 import { Button } from "../components/ui";
+import { repeats } from "../forms/schedule";
 import { money, monthLabel } from "../utils";
 import type { PlanDraft } from "./planDraft";
 
@@ -67,9 +68,11 @@ function Schedule({ draft, plan }: { draft: PlanDraft; plan: OnboardingReview })
             <p key={item.commitment_id} className="mt-1">
               {item.service_id ? services.get(item.service_id) : bills.get(item.bill_id ?? "")}
               {" · "}
-              {money(item.amount_cents)} {item.frequency}
+              {money(item.amount_cents)}{" "}
+              {item.frequency === "biweekly" ? "every two weeks" : item.frequency}
               {item.estimated && " (estimate)"}
-              {item.frequency !== "monthly" && ` · ${money(item.monthly_cents)} per month`}
+              {item.frequency !== "monthly" &&
+                ` · ${money(item.monthly_cents)} ${repeats(item.frequency) ? "this month" : "per month"}`}
             </p>
           ))}
         </details>
@@ -78,7 +81,7 @@ function Schedule({ draft, plan }: { draft: PlanDraft; plan: OnboardingReview })
         <details open>
           <summary className="cursor-pointer font-semibold">Payments this month</summary>
           {plan.obligations.map((item) => (
-            <p key={`${item.kind}-${item.id}`} className="mt-1">
+            <p key={`${item.kind}-${item.id}-${item.payment_number ?? 1}`} className="mt-1">
               {item.kind === "contribution" ? contributions.get(item.id) : bills.get(item.id)}
               {" · "}
               {item.due ?? "Due date unknown"} · {accounts.get(item.account_id)}

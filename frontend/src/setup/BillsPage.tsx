@@ -85,8 +85,12 @@ export const BillsPage = withFieldGroup({
               return (
                 <div className="space-y-4">
                   <p className="text-sm text-muted">
-                    Enter the next due date and how much is still due in {firstMonth}. For a shared
-                    statement, select all the cards it covers.
+                    Enter the full bill. Your payment status tells us how much to set aside. No
+                    money moves here. For a shared statement, select all the cards it covers.
+                  </p>
+                  <p className="text-sm text-muted">
+                    For a mortgage, choose Every two weeks for alternating weeks or Twice monthly
+                    for two fixed dates.
                   </p>
                   <PlanRows
                     section={section}
@@ -112,7 +116,7 @@ export const BillsPage = withFieldGroup({
                       const row = `rows[${index}]` as const;
                       const statement = bill.cardIds.length > 0;
                       return (
-                        <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="grid items-start gap-3 sm:grid-cols-2">
                           <group.AppField
                             name={`${row}.name`}
                             validators={rowValidators(({ value }) =>
@@ -165,6 +169,7 @@ export const BillsPage = withFieldGroup({
                           )}
                           <CostFields
                             key={row}
+                            bill={bill}
                             card={false}
                             form={group}
                             fields={row}

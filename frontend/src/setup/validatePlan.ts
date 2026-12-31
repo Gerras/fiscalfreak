@@ -1,5 +1,5 @@
 import type { ReviewIssue } from "../api/generated";
-import { validateAccounts } from "./AccountsFields";
+import { validateAccounts } from "./accountDraft";
 import { cycleDay, planningMonth } from "./HouseholdFields";
 import { type PlanDraft, validateBills, validateIncome, validateServices } from "./planDraft";
 import { validateSavings } from "./SavingsPage";

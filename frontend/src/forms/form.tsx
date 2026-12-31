@@ -1,6 +1,8 @@
 import { createFormHook, createFormHookContexts } from "@tanstack/react-form";
 import { type ReactNode, useId } from "react";
 import { inputClass, Select } from "../components/ui";
+import { CadInput } from "./CadInput";
+import { Calendar, type CalendarOptions } from "./Calendar";
 
 const { formContext, fieldContext, useFieldContext } = createFormHookContexts();
 
@@ -30,22 +32,19 @@ function ErrorMessage({ id, error }: { id: string; error: string }) {
   );
 }
 
-/** Preserve the raw draft for text, currency and calendar inputs. */
+/** Preserve text drafts and restrict numeric identifiers and day fields to digits. */
 function TextField({
   label,
-  decimal,
   maxLength,
   digitsOnly,
   error: serverError,
 }: {
   label: string;
-  decimal?: boolean;
   maxLength?: number;
   digitsOnly?: boolean;
   error?: string;
 }) {
   const { field, control, error } = useControl<string>(serverError);
-  const inputMode = decimal ? "decimal" : "text";
   return (
     <div className="grid min-w-0 gap-1">
       <label htmlFor={control.id} className="text-sm font-medium">
@@ -55,7 +54,7 @@ function TextField({
         {...control}
         className={inputClass}
         maxLength={maxLength}
-        inputMode={digitsOnly ? "numeric" : inputMode}
+        inputMode={digitsOnly ? "numeric" : "text"}
         value={field.state.value}
         onChange={(event) => {
           const value = event.currentTarget.value;
@@ -69,22 +68,73 @@ function TextField({
   );
 }
 
-/** Edit CAD as text so incomplete decimals survive blur and validation. */
+/** Format every wizard amount as CAD. Only account balances support an overdraft. */
 function CadField({
   label,
-  error,
-  maxLength,
+  error: serverError,
+  allowOverdraft,
 }: {
   label: string;
   error?: string;
-  maxLength?: number;
+  allowOverdraft?: boolean;
 }) {
-  return <TextField label={`${label} (CAD)`} decimal error={error} maxLength={maxLength} />;
+  const { field, control, error } = useControl<string>(serverError);
+  return (
+    <div className="grid min-w-0 gap-1">
+      <label htmlFor={control.id} className="text-sm font-medium">
+        {label} (CAD)
+      </label>
+      <CadInput {...control} value={field.state.value} change={field.handleChange} />
+      {allowOverdraft && (
+        <label className="flex items-center gap-2 text-sm text-muted">
+          <input
+            type="checkbox"
+            checked={field.state.value.startsWith("-")}
+            onChange={(event) =>
+              field.handleChange(
+                event.currentTarget.checked ? `-${field.state.value}` : field.state.value.slice(1),
+              )
+            }
+          />
+          Overdrawn
+        </label>
+      )}
+      <ErrorMessage id={control.id} error={error} />
+    </div>
+  );
 }
 
-/** Keep partial and invalid calendar dates editable in ISO format. */
-function DateField({ label, maxLength }: { label: string; maxLength?: number }) {
-  return <TextField label={`${label} (YYYY-MM-DD)`} maxLength={maxLength} />;
+/** Let users pick a date or keep an unfinished ISO value in their saved draft. */
+function DateField({
+  label,
+  maxLength,
+  ...options
+}: CalendarOptions & { label: string; maxLength?: number }) {
+  const { field, control, error } = useControl<string>();
+  const labelId = `${control.id}-label`;
+  return (
+    <div className="grid min-w-0 gap-1">
+      <label id={labelId} htmlFor={control.id} className="text-sm font-medium">
+        {label} ({options.monthOnly ? "YYYY-MM" : "YYYY-MM-DD"})
+      </label>
+      <div className="relative">
+        <input
+          {...control}
+          className={`${inputClass} w-full pr-10`}
+          maxLength={maxLength}
+          value={field.state.value}
+          onChange={(event) => field.handleChange(event.currentTarget.value)}
+        />
+        <Calendar
+          {...options}
+          labelId={labelId}
+          value={field.state.value}
+          choose={field.handleChange}
+        />
+      </div>
+      <ErrorMessage id={control.id} error={error} />
+    </div>
+  );
 }
 
 /** Use the option's stable ID as the selected value. */
@@ -102,6 +152,25 @@ function SelectField({ label, children }: { label: string; children: ReactNode }
       >
         {children}
       </Select>
+      <ErrorMessage id={control.id} error={error} />
+    </div>
+  );
+}
+
+/** Confirm a single applicable answer while keeping an unanswered draft distinct. */
+function ConfirmField({ label, answer }: { label: string; answer: string }) {
+  const { field, control, error } = useControl<string>();
+  return (
+    <div className="grid gap-1">
+      <label htmlFor={control.id} className="flex items-center gap-2 text-sm font-medium">
+        <input
+          {...control}
+          type="checkbox"
+          checked={field.state.value === answer}
+          onChange={(event) => field.handleChange(event.currentTarget.checked ? answer : "")}
+        />
+        {label}
+      </label>
       <ErrorMessage id={control.id} error={error} />
     </div>
   );
@@ -129,6 +198,13 @@ function CheckboxField({ label }: { label: string }) {
 export const { useAppForm, withFieldGroup } = createFormHook({
   fieldContext,
   formContext,
-  fieldComponents: { TextField, CadField, DateField, SelectField, CheckboxField },
+  fieldComponents: {
+    TextField,
+    CadField,
+    DateField,
+    SelectField,
+    CheckboxField,
+    ConfirmField,
+  },
   formComponents: {},
 });

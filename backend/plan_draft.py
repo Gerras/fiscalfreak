@@ -2,7 +2,7 @@
 import re
 from datetime import date
 
-from plan_calculations import COST_MONTHS, MAX_CENTS, calculate_plan, pay_dates
+from plan_calculations import COST_MONTHS, MAX_CENTS, REPEATED_BILLS, bill_dates, calculate_plan, pay_dates
 from .schemas import OnboardingDraft, OnboardingReview
 
 
@@ -92,6 +92,34 @@ def income_records(draft, records, cash):
         records["income"].append(source)
 
 
+def repeated_bill(records, row):
+    """Keep a per-payment commitment and one editable total for the initial month."""
+    month = records["month"]
+    amount = cents(row.amount, "bills")
+    cost = dict(
+        id=f"bill:{row.id}", amount_cents=amount, frequency=row.frequency, estimated=row.estimated,
+        effective_from=month + "-01", first_due=row.due or None,
+        due_day=day(row.day, "bills"), second_day=day(row.secondDay, "bills"),
+    )
+    try:
+        dates = bill_dates(month, cost)
+    except ValueError:
+        raise PlanProblem("bills", "Check the payment dates for this bill.") from None
+    total = amount * len(dates)
+    remaining = cents(row.remaining, "bills")
+    require(total <= MAX_CENTS, "bills", "The monthly total exceeds the amount limit.")
+    require(remaining <= total, "bills", "Enter no more than this month's total.")
+    records["commitments"].append(cost)
+    records["bills"].append(dict(
+        id=row.id, position=len(records["bills"]), name=row.name.strip(), commitment_id=cost["id"],
+        funding_id=row.fundingId, included=1, carry=0, midmonth=True,
+    ))
+    records["bill_months"].append(dict(
+        month=month, bill_id=row.id, amount_cents=total, remaining_cents=remaining,
+        due=dates[0], awaiting_statement=False,
+    ))
+
+
 def add_bill(records, row, funding, page, *, statement=False):
     """Create one cost and its first occurrence. A statement has only a cash obligation."""
     month = records["month"]
@@ -110,7 +138,7 @@ def add_bill(records, row, funding, page, *, statement=False):
         commitment = f"bill:{row.id}" if page == "bills" else f"service:{row.id}"
         records["commitments"].append(dict(
             id=commitment, amount_cents=cents(row.amount, page), frequency=row.frequency,
-            estimated=row.estimated, effective_from=first.isoformat(), due_day=due.day, first_due=row.due,
+            estimated=row.estimated, effective_from=first.isoformat(), due_day=due.day, first_due=row.due, second_day=None,
         ))
     bill_id = row.id if page == "bills" else f"service:{row.id}"
     records["bills"].append(dict(
@@ -138,6 +166,11 @@ def bill_records(draft, records, cash, cards):
     for row in section_rows(draft.bills, "bills"):
         require(row.fundingId in cash, "bills", "Select a funding account for each bill.")
         require(row.cardIds or not row.awaitingStatement, "bills", "Select a card for the statement.")
+        if row.frequency in REPEATED_BILLS:
+            require(not row.cardIds, "bills", "Use one payment for a card statement.")
+            repeated_bill(records, row)
+            continue
+        require(not (row.day or row.secondDay), "bills", "Check the payment days for this bill.")
         for card in row.cardIds:
             require(card in cards and card not in linked, "bills", "Link each card to one statement.")
             linked.add(card)
@@ -147,7 +180,8 @@ def bill_records(draft, records, cash, cards):
 
 
 def service_records(draft, records, cash, cards):
-    bills = {row["id"]: row for row in records["bills"] if row["commitment_id"]}
+    shareable = {cost["id"] for cost in records["commitments"] if cost["frequency"] in COST_MONTHS}
+    bills = {row["id"]: row for row in records["bills"] if row["commitment_id"] in shareable}
     for row in section_rows(draft.services, "services"):
         payment = row.paymentId
         if row.billId:
@@ -163,7 +197,7 @@ def service_records(draft, records, cash, cards):
             records["commitments"].append(dict(
                 id=commitment, amount_cents=cents(row.amount, "services"), frequency=row.frequency,
                 estimated=row.estimated, effective_from=records["month"] + "-01",
-                due_day=None, first_due=None,
+                due_day=None, first_due=None, second_day=None,
             ))
         else:
             require(payment in cash, "services", "Select a payment account for each service.")

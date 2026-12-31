@@ -49,7 +49,6 @@ export const IncomeSourceFields = withFieldGroup({
         {(field) => (
           <field.CadField
             label={amountLabel}
-            maxLength={64}
             error={
               rejected?.id === group.getFieldValue(`sources[${index}].id`) &&
               rejected.amount === field.state.value
