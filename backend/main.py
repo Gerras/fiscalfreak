@@ -13,6 +13,7 @@ from analyze import cents, csv_text, read_report, read_spending
 from monthly import planner_snapshot
 from .demo import demo_report
 from .finish import finish_plan, review_plan
+from .imports import MAX_FILES, MAX_REQUEST_BYTES as MAX_IMPORT_BYTES, commit_imports, preview_imports
 from .local_docs import install_docs
 from .onboarding import read_onboarding, save_draft
 from .restore import MAX_REQUEST_BYTES, RESTORE_PATH, household_access, restore_backup
@@ -20,7 +21,7 @@ from .settings_plan import read_settings, save_settings
 from .table_queries import review_page, spending_summary, transaction_page
 from .schemas import (
     ApiError, Dashboard, DemoDashboard, DraftUpdate, MonthlyData, MonthlyPlan, MonthlyUpdate, OnboardingState,
-    FinishedPlan, FinishRequest, OnboardingReview, ReviewIssue, Revision, SavingsData,
+    FinishedPlan, FinishRequest, ImportPreview, ImportResult, OnboardingReview, ReviewIssue, Revision, SavingsData,
     ReviewPage, ReviewQuery, SpendingFilters, SpendingReport, SpendingSummary, SpendingTransaction,
     SettingsPlan, SettingsUpdate, TransactionPage, TransactionQuery,
 )
@@ -49,13 +50,16 @@ async def local_requests(request: Request, call_next):
     if headers.get("sec-fetch-site") == "cross-site" or headers.get("origin", origin) != origin:
         return JSONResponse({"detail": "Cross-origin request denied"}, 403)
     restoring = request.method == "PUT" and request.url.path == RESTORE_PATH
-    if request.method == "PUT":
-        expected = "multipart/form-data" if restoring else "application/json"
+    importing = request.method == "POST" and request.url.path.rstrip("/") in (
+        "/api/imports/preview", "/api/imports/commit",
+    )
+    if request.method == "PUT" or importing:
+        expected = "multipart/form-data" if restoring or importing else "application/json"
         if not headers.get("origin") or headers.get("content-type", "").split(";")[0] != expected:
-            return JSONResponse({"detail": "Expected same-origin request"} if restoring else
+            return JSONResponse({"detail": "Expected same-origin request"} if restoring or importing else
                                 {"detail": "Expected same-origin JSON request"}, 403)
         size = headers.get("content-length", "")
-        limit = MAX_REQUEST_BYTES if restoring else 1048576
+        limit = MAX_IMPORT_BYTES if importing else MAX_REQUEST_BYTES if restoring else 1048576
         if (not size.isascii() or not size.isdigit() or len(size) > len(str(limit))
                 or not 0 < int(size) <= limit or "transfer-encoding" in headers):
             return JSONResponse({"detail": "Invalid request size"}, 400)
@@ -77,6 +81,8 @@ async def local_requests(request: Request, call_next):
 async def invalid_input(request: Request, exc: RequestValidationError):
     if request.method == "GET":
         return await request_validation_exception_handler(request, exc)
+    if request.method == "POST":
+        return JSONResponse({"detail": f"Select up to {MAX_FILES} CSV files and preview them before importing."}, 400)
     return JSONResponse({"detail": "Invalid plan"}, 400)
 
 
@@ -142,6 +148,28 @@ def settings_plan() -> SettingsPlan:
 def update_settings_plan(update: SettingsUpdate) -> SettingsPlan:
     with finance_db.transaction(write=True) as connection:
         return save_settings(connection, update)
+
+
+IMPORT_ERRORS = {
+    **READ_ERRORS,
+    400: {"model": ApiError, "description": "Invalid selection"},
+    403: {"model": ApiError, "description": "Expected a same-origin multipart request"},
+    409: {"model": ApiError, "description": "Preview is stale"},
+    "default": {"model": ApiError, "description": "Request failed"},
+}
+
+
+@app.post("/api/imports/preview", operation_id="previewImports", responses=IMPORT_ERRORS)
+def preview_upload(files: list[UploadFile] = File(min_length=1, max_length=MAX_FILES)) -> ImportPreview:
+    return preview_imports(files)
+
+
+@app.post("/api/imports/commit", operation_id="commitImports", responses=IMPORT_ERRORS)
+def commit_upload(
+    files: list[UploadFile] = File(min_length=1, max_length=MAX_FILES),
+    token: str = Form(min_length=1, max_length=64),
+) -> ImportResult:
+    return commit_imports(files, token)
 
 
 @app.get("/api/dashboard", operation_id="getDashboard", responses=READ_ERRORS)

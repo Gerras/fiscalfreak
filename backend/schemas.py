@@ -14,6 +14,28 @@ class ApiError(Model):
     detail: str
 
 
+class ImportFile(Model):
+    name: str
+    status: Literal["ready", "duplicate", "error"]
+    accounts: list[str]
+    rows: int
+    start: str | None
+    end: str | None
+    explicit: bool
+    error: str | None
+
+
+class ImportPreview(Model):
+    token: str
+    files: list[ImportFile]
+
+
+class ImportResult(Model):
+    imported: int
+    skipped: int
+    review: int
+
+
 class Period(Model):
     start: str
     end: str
