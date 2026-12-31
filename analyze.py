@@ -288,6 +288,19 @@ def write_reports(output, result, review, selected):
     return len(selected), len(review), result["net"]
 
 
+def reconcile(db, paths, *, intake=True):
+    """Classify every source and, for intake, persist the complete unfiltered ledger."""
+    rows, coverage = ingest(paths, db if intake else None)
+    rules = finance_db.read_rules(db, "merchants")
+    recurring = finance_db.read_rules(db, "recurring")
+    for row in rows:
+        classify(row, rules)
+    if intake:
+        summary(rows, coverage, finance_db.ReportOptions(), recurring)
+        finance_db.save_transactions(db, rows)
+    return rows, coverage, recurring
+
+
 def analyze(connection, args=None, *, migrate=False, reports_only=False):
     db = connection.connection.driver_connection
     if reports_only:
@@ -300,15 +313,8 @@ def analyze(connection, args=None, *, migrate=False, reports_only=False):
         raise ValueError("Use a separate data directory for personal imports and demo data.")
     if not paths and not intake:
         raise ValueError('No CSVs found in imports. Add bank or credit-card exports.')
-    rows, coverage = ingest(paths, db if intake else None)
-    rules = finance_db.read_rules(db, "merchants")
-    recurring = finance_db.read_rules(db, "recurring")
-    for row in rows:
-        classify(row, rules)
+    rows, coverage, recurring = reconcile(db, paths, intake=intake)
     if intake:
-        # Keep canonical transactions independent of the selected report window.
-        summary(rows, coverage, finance_db.ReportOptions(), recurring)
-        finance_db.save_transactions(db, rows)
         planner_inputs(imports, connection, refresh=True, migrate=migrate)
     if migrate:
         return

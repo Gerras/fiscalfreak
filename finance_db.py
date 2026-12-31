@@ -246,6 +246,20 @@ def seed(connection):
     write_plan(db, None, **savings)
 
 
+def store_export(db, name, rows, intervals):
+    """Replace one source's rows and coverage inside the caller's transaction."""
+    db.execute("INSERT OR IGNORE INTO exports VALUES (?)", (name,))
+    db.execute("DELETE FROM source_rows WHERE source=?", (name,))
+    db.execute("DELETE FROM coverage WHERE source=?", (name,))
+    for account, dates in intervals.items():
+        db.execute("INSERT OR IGNORE INTO accounts VALUES (?)", (account,))
+        db.executemany("INSERT INTO coverage VALUES (?, ?, ?, ?)",
+                       ((name, account, start.isoformat(), end.isoformat()) for start, end in dates))
+    db.executemany("INSERT INTO source_rows VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                   ((name, i, row["account"], row["date"], row["description"], row["amount"],
+                     row["status"], row["kind"]) for i, row in enumerate(rows)))
+
+
 def load_exports(db, paths):
     """Refresh available exports and keep archived rows for missing source files."""
     from analyze import load_file
@@ -254,17 +268,7 @@ def load_exports(db, paths):
     stored = {row[0] for row in db.execute("SELECT name FROM exports")}
     for name in sorted(stored | available.keys()):
         if name in available:
-            rows, intervals = load_file(available[name])
-            db.execute("INSERT OR IGNORE INTO exports VALUES (?)", (name,))
-            db.execute("DELETE FROM source_rows WHERE source=?", (name,))
-            db.execute("DELETE FROM coverage WHERE source=?", (name,))
-            for account, dates in intervals.items():
-                db.execute("INSERT OR IGNORE INTO accounts VALUES (?)", (account,))
-                db.executemany("INSERT INTO coverage VALUES (?, ?, ?, ?)",
-                               ((name, account, start.isoformat(), end.isoformat()) for start, end in dates))
-            db.executemany("INSERT INTO source_rows VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                           ((name, i, row["account"], row["date"], row["description"], row["amount"],
-                             row["status"], row["kind"]) for i, row in enumerate(rows)))
+            store_export(db, name, *load_file(available[name]))
         else:
             print(f"Using stored export for missing file {name}")
         rows = [dict(row) for row in db.execute(
