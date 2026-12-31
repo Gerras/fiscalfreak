@@ -17,7 +17,7 @@ RESTORE = "/api/onboarding/restore"
 
 def submission():
     account = dict(id="bank-1", name="", kind="chequing", institution="Érable",
-                   lastFour="0012", spending=True, balance=" 25.", balanceDate="2027-",
+                   provider="", lastFour="0012", spending=True, balance=" 25.", balanceDate="2027-",
                    closingDay="", dueDay="")
     return dict(revision=0, page="accounts", draft=dict(
         income=dict(answer="", rows=[]), bills=dict(answer="", rows=[]), services=dict(answer="", rows=[]),
@@ -37,7 +37,10 @@ async def test_resume_after_reopen_and_dashboard_edit(household_db, open_client)
     data = submission()
     # Older clients sent only the household and accounts. New sections start unanswered.
     draft = data["draft"]
-    legacy = dict(data, draft=dict(household=draft["household"], accounts=draft["accounts"]))
+    accounts = [dict(row) for row in draft["accounts"]]
+    for row in accounts:
+        row.pop("provider")
+    legacy = dict(data, draft=dict(household=draft["household"], accounts=accounts))
     async with open_client() as client:
         await assert_state(client, "pristine")
         response = await client.put(SAVE, json=legacy)

@@ -27,22 +27,29 @@ def visa_account(accounts, number, seen):
     raise ValueError("Ambiguous historical Scotiabank Visa account")
 
 
-def read_csv(path: Path, accounts: list[dict]):
+def read_csv(path: Path, accounts: list[dict], seen=None):
     """Return ledger rows, account coverage, explicit range flag and daily closing balances."""
+    # Only successful files contribute card identities to the rest of the batch.
+    cards = dict(seen or {})
     try:
         with path.open(encoding="utf-8-sig", newline="") as source:
             reader = export_reader(source)
             fields = set(reader.fieldnames or ())
             if VISA_FIELDS <= fields or CANONICAL_FIELDS <= fields:
-                seen = {}
                 rows, coverage, explicit = read_ledger(
-                    reader, path.name, lambda number: visa_account(accounts, number, seen)
+                    reader, path.name, lambda number: visa_account(accounts, number, cards)
                 )
                 if not coverage.keys() <= {account["id"] for account in accounts}:
                     raise ValueError("Unknown account ID in canonical CSV")
                 balances = {}
             else:
-                converted, balances = read_export(path, reader, accounts, set())
+                bmo_numbers = set()
+                converted, balances = read_export(path, reader, accounts, bmo_numbers)
+                if bmo_numbers:
+                    number, = bmo_numbers
+                    account = converted[0]["account"]
+                    if cards.setdefault(account, number) != number:
+                        raise ValueError("Ambiguous BMO card numbers")
                 rows = [
                     dict(account=row["account"], date=row["date"].isoformat(),
                          description=norm(row["merchant"]), amount=row["amount"],
@@ -57,6 +64,8 @@ def read_csv(path: Path, accounts: list[dict]):
                 raise ValueError("Empty CSV")
             if any(not row["description"] for row in rows):
                 raise ValueError("Missing merchant description")
+            if seen is not None:
+                seen.update(cards)
             return rows, coverage, explicit, balances
     except UnicodeError:
         raise ValueError("Expected a UTF-8 CSV") from None
