@@ -24,6 +24,22 @@ export function isConfirmed(source: MonthlySnapshot, month: string) {
   );
 }
 
+/** Prefer linked bill indices and accept legacy names only when they identify one card bill. */
+function statementsFor(source: MonthlySnapshot, month: string, position: number) {
+  const { card, index } = source.billDefaults[position];
+  if (!card) {
+    return [];
+  }
+  const name = source.names[position];
+  const unique = source.names.every(
+    (other, i) => i === position || other !== name || !source.billDefaults[i].card,
+  );
+  return source.statements.filter((s) => {
+    const matched = s.billIndex != null ? s.billIndex === index : unique && s.card === name;
+    return matched && s.due.startsWith(month);
+  });
+}
+
 /** Resolve bill defaults and the most recent balance applicable to the selected month. */
 export function defaultPlan(source: MonthlySnapshot, plans: Plans, month: string) {
   const importedMonth = source.asOf.slice(0, 7);
@@ -63,7 +79,7 @@ export function defaultPlan(source: MonthlySnapshot, plans: Plans, month: string
   const notes: string[] = [];
   const warnings: string[] = [];
   let missingStatement = false;
-  source.names.forEach((name, position) => {
+  source.names.forEach((_, position) => {
     const defaults = source.billDefaults[position];
     const i = defaults.index;
     const schedule = defaults.schedule;
@@ -92,13 +108,19 @@ export function defaultPlan(source: MonthlySnapshot, plans: Plans, month: string
       amount ??= schedule.amount * days.length;
       note = `Due ${describeDays(month, days)} · ${money(schedule.amount)} each`;
     }
-    const matches = source.statements.filter((s) => s.card === name && s.due.startsWith(month));
-    if (card && matches.length === 1) {
-      amount = matches[0].amount;
-      if (saved?.awaitingStatement && !saved.due) {
-        base[`midmonth-${i}`] = Number(matches[0].due.slice(-2)) <= 15;
+    const matches = statementsFor(source, month, position);
+    const statement = matches.length === 1 ? matches[0] : undefined;
+    if (statement) {
+      if (!saved || saved.awaitingStatement) {
+        amount = saved?.amount ?? statement.amount;
       }
-      note = `Statement · due ${matches[0].due}`;
+      if ((!saved && statement.billIndex != null) || (saved?.awaitingStatement && !saved.due)) {
+        base[`midmonth-${i}`] = Number(statement.due.slice(-2)) <= 15;
+      }
+      note = `Statement · due ${statement.due}`;
+      if ((plans[month]?.plan[`amount-${i}`] ?? amount) !== statement.amount) {
+        note += ` · PDF balance ${money(statement.amount)}`;
+      }
       if (imported[i] != null && imported[i] !== amount) {
         note += ` · Imported ${money(imported[i])}`;
       }
@@ -121,7 +143,7 @@ export function defaultPlan(source: MonthlySnapshot, plans: Plans, month: string
     }
     base[`amount-${i}`] = amount;
     let remaining = amount;
-    if (saved && !(saved.awaitingStatement && matches.length === 1)) {
+    if (saved && !(saved.awaitingStatement && statement && saved.remaining == null)) {
       remaining = saved.remaining;
     } else if (month === importedMonth) {
       // Only an imported full amount gives a blank legacy current entry its original meaning.

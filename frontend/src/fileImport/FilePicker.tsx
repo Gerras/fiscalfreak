@@ -1,6 +1,6 @@
 import { Upload } from "lucide-react";
 
-/** Let the system picker append CSV files, including repeated filenames. */
+/** Let the system picker append CSVs and statement PDFs to the same batch. */
 export function FilePicker({
   empty,
   disabled,
@@ -15,7 +15,8 @@ export function FilePicker({
       {empty && (
         <p className="text-sm text-muted">
           Choose CSV exports from Scotiabank Chequing or Visa, BMO Mastercard or Rogers Mastercard,
-          or a canonical CSV with saved account IDs.
+          or a canonical CSV with saved account IDs. You can also add statement PDFs for Scotiabank
+          Visa, BMO Mastercard and Rogers Mastercard.
         </p>
       )}
       <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-line px-3 py-2 text-sm font-semibold text-brand focus-within:outline-2 has-disabled:opacity-50">
@@ -24,7 +25,7 @@ export function FilePicker({
         <input
           type="file"
           data-autofocus
-          accept=".csv"
+          accept=".csv,.pdf"
           multiple
           disabled={disabled}
           className="sr-only"
