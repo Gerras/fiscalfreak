@@ -57,10 +57,36 @@ def seed(connection):
     })
 
 
+def seed_imports(connection):
+    """Finish a fictional household with a mapped bank account and a card awaiting its statement."""
+    from backend.finish import finish_plan
+    from backend.onboarding import save_draft
+    from backend.schemas import DraftUpdate, FinishRequest, OnboardingDraft
+
+    draft = OnboardingDraft(
+        household=dict(name="Maple House", firstMonth="2027-03", cycleDay=""),
+        accounts=[
+            dict(id="bank", name="Everyday", kind="chequing", provider="scotia-bank", lastFour="5678",
+                 spending=True, balance="3000", balanceDate="2027-03-10", institution="",
+                 closingDay="", dueDay=""),
+            dict(id="visa", name="Visa", kind="card", provider="scotia-visa", lastFour="1234",
+                 spending=False, balance="", balanceDate="", institution="", closingDay="", dueDay=""),
+        ],
+        bills=dict(answer="listed", rows=[dict(
+            id="statement", name="Visa", fundingId="bank", cardIds=["visa"], awaitingStatement=True,
+            amount="", remaining="", frequency="", due="", estimated=False,
+        )]),
+        income=dict(answer="none"), services=dict(answer="none"),
+        savings=dict(existing="none", answer="none", reserve="0"),
+    )
+    saved = save_draft(connection, DraftUpdate(page="review", revision=0, draft=draft))
+    finish_plan(connection, FinishRequest(revision=saved.revision, acknowledged=True))
+
+
 def create_app(folder, mode):
     """Bypass .env and local profiles before importing any financial modules."""
-    if mode not in ("seeded", "empty"):
-        raise ValueError("Expected seeded or empty E2E mode")
+    if mode not in ("seeded", "imports", "empty"):
+        raise ValueError("Unexpected E2E mode")
     root = Path(__file__).resolve().parents[2]
     if not folder.name.startswith("fiscalfreak-e2e-") or not folder.is_dir() or any(folder.iterdir()):
         raise ValueError("Expected an empty, dedicated E2E data directory")
@@ -82,9 +108,11 @@ def create_app(folder, mode):
     finance_db.initialize("init")
     # Allow a restored profile to be installed in this disposable directory.
     settings.HOUSEHOLD_PATH.unlink()
-    with finance_db.transaction(write=mode == "seeded") as connection:
+    with finance_db.transaction(write=mode != "empty") as connection:
         if mode == "seeded":
             seed(connection)
+        elif mode == "imports":
+            seed_imports(connection)
         elif not finance_db.is_pristine(connection.connection.driver_connection):
             raise RuntimeError("Expected a pristine E2E database")
     return app

@@ -12,11 +12,20 @@ import { Brand } from "./Brand";
 import { StatCard, StatGrid } from "./ui";
 
 /** Share the dashboard frame, reporting period convention and currency with the preview. */
-export function DashboardLayout({ data, children }: { data?: Dashboard; children: ReactNode }) {
+export function DashboardLayout({
+  data,
+  actions,
+  children,
+}: {
+  data?: Dashboard;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <main className="mx-auto max-w-[1400px] space-y-5 px-3 py-5 sm:px-7 sm:py-7 lg:px-10">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <Brand />
+        {actions}
         {data && (
           <p className="flex items-center gap-2 text-xs text-muted sm:text-sm">
             <CalendarDays size={16} aria-hidden />

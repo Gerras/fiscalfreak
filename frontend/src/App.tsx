@@ -6,6 +6,7 @@ import { DashboardTabs } from "./components/DashboardTabs";
 import { DashboardLayout, SummaryCards } from "./components/SummaryCards";
 import { clearTableParams } from "./components/table/tableParams";
 import { Alert } from "./components/ui";
+import { ImportFiles } from "./fileImport/ImportFiles";
 import { DemoSpending } from "./pages/DemoSpending";
 import { Monthly } from "./pages/Monthly";
 import { Actuals, Recurring } from "./pages/Recurring";
@@ -86,8 +87,8 @@ function DashboardView({ data, preview }: { data: Dashboard; preview?: SpendingT
     const pinned =
       (navigation.current?.getBoundingClientRect().top ?? Infinity) <= (preview ? 56 : 0);
     requestAnimationFrame(() => {
-      if (month) {
-        document.getElementById("tab-spending")?.focus({ preventScroll: true });
+      if (month || id === "review") {
+        document.getElementById(`tab-${id}`)?.focus({ preventScroll: true });
       }
       if (pinned) {
         document.getElementById(id)?.scrollIntoView({ block: "start" });
@@ -164,12 +165,19 @@ function DashboardView({ data, preview }: { data: Dashboard; preview?: SpendingT
     );
   }
 
-  return preview ? (
-    sections()
-  ) : (
-    <LiveSpending data={data} active={selected === "spending"}>
-      {sections}
-    </LiveSpending>
+  return (
+    <DashboardLayout
+      data={data}
+      actions={preview ? undefined : <ImportFiles onReview={() => selectTab("review")} />}
+    >
+      {preview ? (
+        sections()
+      ) : (
+        <LiveSpending data={data} active={selected === "spending"}>
+          {sections}
+        </LiveSpending>
+      )}
+    </DashboardLayout>
   );
 }
 
@@ -180,11 +188,7 @@ export function App() {
       dashboard={<DashboardPage />}
       renderDemo={(exit) => (
         <Demo exit={exit}>
-          {(data) => (
-            <DashboardLayout data={data}>
-              <DashboardView data={data} preview={data.transactions} />
-            </DashboardLayout>
-          )}
+          {(data) => <DashboardView data={data} preview={data.transactions} />}
         </Demo>
       )}
     />
@@ -199,9 +203,5 @@ function DashboardPage() {
   ) : (
     <Alert>Dashboard unavailable. Check the local database and reload FiscalFreak.</Alert>
   );
-  return (
-    <DashboardLayout data={data}>
-      {data ? <DashboardView data={data} /> : unavailable}
-    </DashboardLayout>
-  );
+  return data ? <DashboardView data={data} /> : <DashboardLayout>{unavailable}</DashboardLayout>;
 }
