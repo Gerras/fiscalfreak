@@ -15,15 +15,15 @@ export class ImportFiles {
     this.balance = page.getByRole("spinbutton", { name: "Spending cash" });
   }
 
-  /** Submit fictional CSV bytes through the picker without creating local bank exports. */
-  async select(files: Record<string, string>) {
-    await test.step("Choose CSV files and wait for their preview", async () => {
+  /** Choose fictional transaction CSVs and statements through the same picker. */
+  async select(files: Record<string, string | Buffer>) {
+    await test.step("Choose files and wait for their preview", async () => {
       await this.page.getByRole("button", { name: "Import files" }).click();
       await this.dialog.getByLabel("Browse files").setInputFiles(
-        Object.entries(files).map(([name, text]) => ({
+        Object.entries(files).map(([name, content]) => ({
           name,
-          mimeType: "text/csv",
-          buffer: Buffer.from(text),
+          mimeType: name.endsWith(".pdf") ? "application/pdf" : "text/csv",
+          buffer: typeof content === "string" ? Buffer.from(content) : content,
         })),
       );
       await expect(this.dialog.getByText("Checking files…")).toBeHidden();
