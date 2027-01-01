@@ -188,7 +188,7 @@ RepeatedFrequency = Literal["weekly", "biweekly", "twice-monthly"]
 
 
 class BillSchedule(Model):
-    frequency: RepeatedFrequency
+    frequency: RepeatedFrequency | Literal["monthly"]
     start: str
     amount: int
     due: str
@@ -198,6 +198,8 @@ class BillSchedule(Model):
 
 class BillDefaults(Model):
     schedule: BillSchedule | None = Field(None, exclude_if=lambda value: value is None)
+    historicalOnly: bool = Field(False, exclude_if=lambda value: not value)
+    activeFrom: str | None = Field(None, exclude_if=lambda value: value is None)
     index: int
     spending: bool
     card: bool
