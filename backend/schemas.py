@@ -14,6 +14,13 @@ class ApiError(Model):
     detail: str
 
 
+class Statement(Model):
+    card: str
+    due: str
+    amount: int
+    billIndex: int | None = Field(None, exclude_if=lambda value: value is None)
+
+
 class ImportFile(Model):
     name: str
     status: Literal["ready", "duplicate", "error"]
@@ -23,6 +30,7 @@ class ImportFile(Model):
     end: str | None
     explicit: bool
     error: str | None
+    statement: Statement | None = None
 
 
 class ImportPreview(Model):
@@ -34,6 +42,7 @@ class ImportResult(Model):
     imported: int
     skipped: int
     review: int
+    statements: int = 0
 
 
 class Period(Model):
@@ -172,12 +181,6 @@ class Dashboard(Model):
 
 class DemoDashboard(Dashboard):
     transactions: list[SpendingTransaction]
-
-
-class Statement(Model):
-    card: str
-    due: str
-    amount: int
 
 
 RepeatedFrequency = Literal["weekly", "biweekly", "twice-monthly"]

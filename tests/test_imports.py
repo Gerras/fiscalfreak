@@ -54,9 +54,9 @@ async def test_preview_is_read_only_and_distinguishes_explicit_coverage(configur
     assert len(result["token"]) == 64
     assert result["files"] == [
         dict(name="activity.csv", status="ready", accounts=["Visa •••• 0012"], rows=1,
-             start="2027-03-11", end="2027-03-11", explicit=False, error=None),
+             start="2027-03-11", end="2027-03-11", explicit=False, error=None, statement=None),
         dict(name="bank.csv", status="ready", accounts=["Chequing •••• 0012"], rows=1,
-             start="2027-03-01", end="2027-03-31", explicit=True, error=None),
+             start="2027-03-01", end="2027-03-31", explicit=True, error=None, statement=None),
     ]
     assert household_db.read_bytes() == before
     assert not list((household_dir / "imports").rglob("*.csv"))
@@ -71,7 +71,7 @@ async def test_commit_reconciles_occurrences_and_posting_without_overwriting_ori
     assert [item["status"] for item in result["files"]] == ["ready", "ready", "duplicate"]
     response = await commit(configured, files, result["token"])
     assert response.status_code == 200
-    assert response.json() == {"imported": 2, "skipped": 1, "review": 4}
+    assert response.json() == {"imported": 2, "statements": 0, "skipped": 1, "review": 4}
     archive = household_dir / "imports/dashboard"
     assert {path.read_bytes() for path in archive.iterdir()} == {first, second}
     backup, = (household_dir / "backups").glob("*.db")
@@ -89,7 +89,7 @@ async def test_commit_reconciles_occurrences_and_posting_without_overwriting_ori
     assert all(item["status"] == "duplicate" for item in repeated["files"])
     response = await commit(configured, files, repeated["token"])
     assert response.status_code == 200
-    assert response.json() == {"imported": 0, "skipped": 3, "review": 4}
+    assert response.json() == {"imported": 0, "statements": 0, "skipped": 3, "review": 4}
     assert (await configured.get("/api/dashboard")).json() == dashboard
     assert list((household_dir / "backups").glob("*.db")) == [backup]
     with finance_db.session(write=True) as db:
@@ -148,7 +148,7 @@ async def test_competing_batches_cannot_commit_a_stale_subset(configured, househ
     winner, loser = (first, second) if first.status_code == 200 else (second, first)
     assert loser.json() == STALE
     count = 2 if winner is first else 1
-    assert winner.json() == {"imported": count, "skipped": 0, "review": count}
+    assert winner.json() == {"imported": count, "statements": 0, "skipped": 0, "review": count}
     with finance_db.session() as db:
         assert len(finance_db.read_transactions(db)) == count
     assert len(list((household_dir / "imports/dashboard").iterdir())) == count
@@ -192,7 +192,7 @@ async def test_chequing_balances_preserve_saved_manual_amount(configured):
     assert result["files"][0]["status"] == "ready"
     response = await commit(configured, files, result["token"])
     assert response.status_code == 200
-    assert response.json() == {"imported": 1, "skipped": 0, "review": 2}
+    assert response.json() == {"imported": 1, "statements": 0, "skipped": 0, "review": 2}
     monthly = (await configured.get("/api/monthly")).json()["snapshot"]
     assert monthly["balances"] == {"2027-03-10": 300000, "2027-03-11": 9000}
     assert monthly["billMonths"]["2027-03"]["2"]["awaitingStatement"]
@@ -241,7 +241,7 @@ async def test_existing_original_is_reused_after_database_recovery(configured, h
     result = await preview(configured, files)
     response = await commit(configured, files, result["token"])
     assert response.status_code == 200
-    assert response.json() == {"imported": 1, "skipped": 0, "review": 1}
+    assert response.json() == {"imported": 1, "statements": 0, "skipped": 0, "review": 1}
     assert list(archive.iterdir()) == [original]
     assert original.read_bytes() == content
     with finance_db.session() as db:
@@ -275,11 +275,11 @@ async def test_imports_require_same_origin_and_bounded_multipart_requests(client
         assert response.json() == {"detail": "Invalid request size"}
     response = await client.post(PREVIEW, files=files * 21)
     assert response.status_code == 400
-    assert response.json() == {"detail": "Select up to 20 CSV files and preview them before importing."}
+    assert response.json() == {"detail": "Select up to 20 files and preview them before importing."}
     monkeypatch.setattr(imports, "MAX_BATCH_BYTES", 1)
     response = await client.post(PREVIEW, files=files)
     assert response.status_code == 400
-    assert response.json() == {"detail": "Choose up to 32 MiB of CSV files at a time."}
+    assert response.json() == {"detail": "Choose up to 32 MiB of files at a time."}
     with finance_db.session() as db:
         assert not finance_db.read_transactions(db)
 
@@ -288,7 +288,7 @@ async def test_oversized_file_is_rejected_individually(configured, monkeypatch):
     monkeypatch.setattr(imports, "MAX_FILE_BYTES", 1)
     result = await preview(configured, [csv_file(HEADER + PURCHASE)])
     assert result["files"][0]["status"] == "error"
-    assert result["files"][0]["error"] == "Choose a nonempty CSV of 8 MiB or less."
+    assert result["files"][0]["error"] == "Choose a nonempty file of 8 MiB or less."
     with finance_db.session() as db:
         assert not finance_db.read_transactions(db)
 

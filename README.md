@@ -91,6 +91,20 @@ Before committing, review `git status --short` and `git diff --cached`. Run `pyt
 
 ## Monthly intake
 
+In **Settings**, choose an **Import format** and enter the last four digits for each bank or card account. Link each card to its statement bill. Cards sharing one payment can use the same bill. Canonical CSVs use the saved account ID directly.
+
+1. Choose **Import files** in the dashboard header. Select up to 20 files, each up to 8 MiB and 32 MiB in total. You can select CSVs and statement PDFs together.
+2. Check the preview. For CSVs, verify the accounts, source row counts and dates. For PDFs, verify the bill, full balance and payment due date. Remove files with errors, then confirm the batch.
+3. Check Spending, Monthly and Review. A statement supplies an unknown obligation for its due month. Saved amounts and payment progress take precedence. The statement creates no purchase or payment.
+
+The dashboard accepts UTF-8 canonical CSVs and exports from Scotiabank Chequing, Scotiabank Visa, BMO Mastercard and Rogers Mastercard. Keep the original chequing filename beginning with `Ultimate_Package_` and the account ending. The importer checks account matches, amounts, transaction dates and running balances where applicable.
+
+Statement PDFs must contain readable text on the first page. Supported layouts are Scotia Momentum Visa Infinite, BMO Mastercard and Rogers Mastercard. The provider and card ending must identify one linked bill. Encrypted or scanned files, missing balances or due dates, and conflicting statements for the same bill and month require manual review. Enter unresolved amounts in Monthly.
+
+The dashboard skips identical files and repeated statements with the same bill, amount and due date. If another tab changes the household while you review, preview the files again. Before importing new files, the dashboard backs up the database. Original bytes are stored under `data/imports/dashboard/` using content-based filenames. A failed batch leaves the ledger and plan unchanged.
+
+### Command-line intake
+
 For intake and developer commands, activate the virtual environment or replace `python` with `.\.venv\Scripts\python.exe` on Windows or `./.venv/bin/python` on macOS and Linux.
 
 1. Keep originals. Place direct card or canonical exports in `data/imports/`, supported bank and card exports for conversion in `data/imports/new-accounts/`, and PDF statements in `data/imports/statements/`.

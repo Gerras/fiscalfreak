@@ -1,17 +1,27 @@
 import type { ImportFile, ImportPreview, ImportResult } from "../api/generated";
 import { Alert, Button, StatusBadge } from "../components/ui";
+import { money } from "../utils";
 import type { SelectedFile } from "./ImportFiles";
 
-/** Distinguish the source's declared coverage from the dates of the rows it contains. */
+/** Show the matched bill for statements and source coverage for transaction files. */
 function FileSummary({ file }: { file: ImportFile }) {
   if (file.status === "error") {
     return <Alert>{file.error || "Check this file before importing."}</Alert>;
   }
   return (
     <div className="space-y-1 text-sm text-muted">
-      <p>
-        {file.accounts.join(", ")} · {file.rows} source {file.rows === 1 ? "row" : "rows"}
-      </p>
+      {file.statement ? (
+        <>
+          <p>
+            {file.statement.card} · {money(file.statement.amount)} CAD
+          </p>
+          <p>Payment due {file.statement.due}</p>
+        </>
+      ) : (
+        <p>
+          {file.accounts.join(", ")} · {file.rows} source {file.rows === 1 ? "row" : "rows"}
+        </p>
+      )}
       {file.start && (
         <p>
           {file.explicit ? "Export range" : "Observed dates"} · {file.start}
@@ -72,6 +82,10 @@ export function ImportResults({
         <div className="flex justify-between">
           <dt>CSV files imported</dt>
           <dd>{result.imported}</dd>
+        </div>
+        <div className="flex justify-between">
+          <dt>Statements processed</dt>
+          <dd>{result.statements ?? 0}</dd>
         </div>
         <div className="flex justify-between">
           <dt>Files skipped</dt>
