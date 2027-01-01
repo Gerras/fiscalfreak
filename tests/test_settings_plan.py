@@ -349,6 +349,24 @@ async def migrated_plan(client):
     return await read(client)
 
 
+@pytest.mark.parametrize("due, expected", [
+    pytest.param("", 1, id="preserve-undated-default"),
+    pytest.param("2027-03-20", 0, id="use-supplied-date"),
+])
+async def test_statement_uses_legacy_midmonth_default_until_due_date(client, migrated_plan, due, expected):
+    with finance_db.session(write=True) as db:
+        db.execute("UPDATE bills SET midmonth=1 WHERE id='card'")
+    bills = migrated_plan["plan"]["bills"]
+    statement = bills["rows"][2]
+    assert statement["awaitingStatement"] and statement["due"] == ""
+    statement["due"] = due
+    response = await change(client, migrated_plan, "bills", bills)
+    assert response.status_code == 200
+    assert response.json()["plan"]["bills"] == bills
+    with finance_db.session() as db:
+        assert db.execute("SELECT midmonth FROM bills WHERE id='card'").fetchone()[0] == expected
+
+
 async def test_migrated_plan_saves_accounts_bills_and_services_without_replacing_history(client, migrated_plan):
     current = migrated_plan
     assert current["readOnlyReason"] is None

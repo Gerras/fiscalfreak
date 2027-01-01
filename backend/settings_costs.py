@@ -13,6 +13,7 @@ def save_bills(connection, records, section):
     """Keep existing positions for Monthly overrides, including legacy and imported slots."""
     saved = {row.id: row for row in connection.execute(select(Bill))}
     incoming = {row["id"]: row for row in records["bills"]}
+    occurrences = {row["bill_id"]: row for row in records["bill_months"]}
     month = records["month"]
     cards = set(connection.scalars(select(StatementCard.bill_id)))
     history = {key for key, row in saved.items() if historical_only(row, month, key in cards)}
@@ -25,14 +26,17 @@ def save_bills(connection, records, section):
         if prior:
             require(prior.commitment_id == row["commitment_id"], section,
                     "Keep each bill's original type.")
-            values = dict(name=row["name"], funding_id=row["funding_id"], midmonth=row["midmonth"])
+            values = dict(name=row["name"], funding_id=row["funding_id"])
+            occurrence = occurrences.get(key)
+            # A statement without a due date still uses the household's saved payment window.
+            if not (occurrence and occurrence["awaiting_statement"] and not occurrence["due"]):
+                values["midmonth"] = row["midmonth"]
             if any(getattr(prior, field) != value for field, value in values.items()):
                 connection.execute(update(Bill).where(Bill.id == key).values(**values))
         else:
             connection.execute(insert(Bill).values(**dict(row, position=position)))
             position += 1
 
-    occurrences = {row["bill_id"]: row for row in records["bill_months"]}
     existing = {row.bill_id: row for row in connection.execute(select(BillMonth).where(BillMonth.month == month))}
     require(existing.keys() - history <= occurrences.keys(), section, "Keep existing monthly payments.")
     for key, row in occurrences.items():
