@@ -44,8 +44,12 @@ export function defaultPlan(source: MonthlySnapshot, plans: Plans, month: string
     .filter((day) => day.slice(0, 7) <= month)
     .sort()
     .at(-1);
+  const preferAccountOnTie =
+    source.spendingCash && !!source.initialMonth && month >= source.initialMonth;
   const useImport =
-    month >= importedMonth && source.cash != null && (!lastDate || lastDate <= source.asOf);
+    month >= importedMonth &&
+    source.cash != null &&
+    (!lastDate || lastDate < source.asOf || (lastDate === source.asOf && !preferAccountOnTie));
   const balanceDate = useImport ? source.asOf : lastDate;
   const balanceLabel = source.spendingCash ? "Spending cash" : "Bank balance";
   const cashSource = balanceDate ? `${balanceLabel} · ${balanceDate}` : "Balance unavailable";
