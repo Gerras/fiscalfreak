@@ -177,6 +177,7 @@ function Planner({ source, plans }: { source: MonthlySnapshot; plans: Plans }) {
         </div>
         <MonthlyBills
           source={source}
+          month={month}
           fields={fields}
           base={base}
           edits={edits}

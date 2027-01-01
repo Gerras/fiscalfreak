@@ -1,9 +1,12 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { expect, test, vi } from "vitest";
 import type { MonthlyData } from "../src/api/generated";
 import { Monthly } from "../src/pages/Monthly";
 import {
+  createBillDefaults,
+  createBillMonth,
+  createBillSchedule,
   createImportedMonthlySnapshot,
   createMonthlyData,
   createMonthlyPlan,
@@ -48,6 +51,63 @@ test("after saving a later month, the planner opens on the current month", async
     },
   });
   expect(screen.getByLabelText("Plan month")).toHaveValue("2026-12");
+});
+
+test("the completed plan replaces a partial import while the prior month keeps its paid bills", async () => {
+  const snapshot = createMonthlySnapshot({
+    firstMonth: "2027-02",
+    asOf: "2027-02-28",
+    cash: 250000,
+    paidThrough: "2027-02",
+    names: ["Old club", "Rent", "New club"],
+    billDefaults: [
+      createBillDefaults({ historicalOnly: true, carry: true, excludeFrom: "2027-03" }),
+      createBillDefaults({ index: 1, midmonth: true }),
+      createBillDefaults({
+        index: 2,
+        activeFrom: "2027-03",
+        schedule: createBillSchedule({
+          frequency: "monthly",
+          amount: 2500,
+          day: "20",
+          due: "2027-03-20",
+        }),
+      }),
+    ],
+    history: { "2027-02": [3000, 120000, 123000], "2027-03": [null, 100000, 100000] },
+    billMonths: {
+      "2027-03": {
+        1: createBillMonth({ amount: 150000, remaining: 0 }),
+        2: createBillMonth({ amount: 2500, remaining: 2500, due: "2027-03-20" }),
+      },
+    },
+  });
+  const user = await openMonth({
+    snapshot,
+    plans: {
+      "2027-03": createMonthlyPlan({
+        revision: 1,
+        plan: { "amount-0": 3000, "remaining-0": 3000, "remaining-2": 1000 },
+      }),
+    },
+  });
+  const history = within(screen.getByRole("table", { name: "Monthly history" }));
+  const march = history.getByRole("row", { name: /Mar.*2027/ });
+  expect(march).toHaveTextContent("$1,525.00");
+  expect(march).toHaveTextContent("$25.00");
+  expect(screen.queryByLabelText("Old club Full month")).toBeNull();
+  expect(screen.getByLabelText("Rent Paid")).toBeChecked();
+  expect(screen.getByLabelText("New club Still due")).toHaveValue(10);
+  expect(screen.getByText("$2,490.00")).toBeVisible();
+
+  const february = history.getByRole("row", { name: /Feb.*2027/ });
+  expect(february).toHaveTextContent("$1,230.00");
+  expect(february).toHaveTextContent("Paid");
+  await user.click(within(february).getByRole("button"));
+  expect(screen.getByLabelText("Old club Full month")).toHaveValue(30);
+  expect(screen.getByLabelText("Old club Paid")).toBeChecked();
+  expect(screen.queryByLabelText("New club Full month")).toBeNull();
+  expect(screen.getByLabelText("Spending cash")).toHaveValue(2500);
 });
 
 test("marking a bill paid affects remaining cash without changing the bank balance", async () => {
