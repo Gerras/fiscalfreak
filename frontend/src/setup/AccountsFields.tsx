@@ -4,7 +4,7 @@ import { Button } from "../components/ui";
 import { rowValidators } from "../forms/drafts";
 import { withFieldGroup } from "../forms/form";
 import { AccountRemoval } from "./AccountRemoval";
-import { balanceError, cardDay, dateError, newAccount } from "./accountDraft";
+import { balanceError, cardDay, dateError, endingError, newAccount } from "./accountDraft";
 import { SavedPlanContext } from "./SavedPlanContext";
 
 const accountLimit = 100;
@@ -32,6 +32,7 @@ const AccountFields = withFieldGroup({
           name={`${row}.kind`}
           listeners={{
             onChange: ({ value }) => {
+              group.setFieldValue(`${row}.provider`, "");
               if (value === "cash") {
                 group.setFieldValue(`${row}.institution`, "");
                 group.setFieldValue(`${row}.lastFour`, "");
@@ -65,16 +66,43 @@ const AccountFields = withFieldGroup({
                 <group.AppField name={`${row}.institution`}>
                   {(field) => <field.TextField label="Institution (optional)" maxLength={120} />}
                 </group.AppField>
+                {(kind === "chequing" || kind === "card") && (
+                  <group.AppField name={`${row}.provider`}>
+                    {(field) => (
+                      <field.SelectField label="Import format">
+                        <option value="">None</option>
+                        {kind === "chequing" ? (
+                          <option value="scotia-bank">Scotiabank Chequing</option>
+                        ) : (
+                          <>
+                            <option value="scotia-visa">Scotiabank Visa</option>
+                            <option value="bmo">BMO Mastercard</option>
+                            <option value="rogers">Rogers Mastercard</option>
+                          </>
+                        )}
+                      </field.SelectField>
+                    )}
+                  </group.AppField>
+                )}
                 <group.AppField
                   name={`${row}.lastFour`}
-                  validators={rowValidators(({ value }) =>
-                    value && value.length !== 4
-                      ? "Enter all four digits or leave this blank."
-                      : undefined,
-                  )}
+                  validators={{
+                    ...rowValidators(({ value }) =>
+                      endingError(value, group.getFieldValue(row).provider),
+                    ),
+                    onChangeListenTo: [`${row}.provider`],
+                  }}
                 >
                   {(field) => (
-                    <field.TextField label="Last four digits (optional)" digitsOnly maxLength={4} />
+                    <group.Subscribe selector={(state) => state.values.accounts[index]?.provider}>
+                      {(provider) => (
+                        <field.TextField
+                          label={provider ? "Last four digits" : "Last four digits (optional)"}
+                          digitsOnly
+                          maxLength={4}
+                        />
+                      )}
+                    </group.Subscribe>
                   )}
                 </group.AppField>
               </>

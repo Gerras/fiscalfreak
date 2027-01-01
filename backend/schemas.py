@@ -14,6 +14,28 @@ class ApiError(Model):
     detail: str
 
 
+class ImportFile(Model):
+    name: str
+    status: Literal["ready", "duplicate", "error"]
+    accounts: list[str]
+    rows: int
+    start: str | None
+    end: str | None
+    explicit: bool
+    error: str | None
+
+
+class ImportPreview(Model):
+    token: str
+    files: list[ImportFile]
+
+
+class ImportResult(Model):
+    imported: int
+    skipped: int
+    review: int
+
+
 class Period(Model):
     start: str
     end: str
@@ -270,6 +292,7 @@ class AccountDraft(Model):
     name: str = Field(max_length=120)
     kind: Literal["cash", "chequing", "savings", "card", "other"]
     institution: str = Field(max_length=120)
+    provider: Literal["", "scotia-bank", "scotia-visa", "bmo", "rogers"] = ""
     lastFour: str = Field(pattern=r"^[0-9]{0,4}$")
     spending: bool
     balance: str = Field(max_length=64)
