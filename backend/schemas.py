@@ -1,4 +1,5 @@
 """API models. All monetary values are integer CAD cents, including dynamic maps."""
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
@@ -291,7 +292,8 @@ class HouseholdDraft(Model):
 
 
 class AccountDraft(Model):
-    id: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$")
+    # Earlier import mappings used provider prefixes and masked account numbers.
+    id: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_:*\-]{0,63}$")
     name: str = Field(max_length=120)
     kind: Literal["cash", "chequing", "savings", "card", "other"]
     institution: str = Field(max_length=120)
@@ -302,6 +304,9 @@ class AccountDraft(Model):
     balanceDate: str = Field(max_length=16)
     closingDay: str = Field(max_length=8)
     dueDay: str = Field(max_length=8)
+
+    def has_new_id(self):
+        return bool(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}", self.id))
 
 
 class PlanRowDraft(Model):
@@ -440,6 +445,13 @@ class SettingsUpdate(Revision):
 class DraftUpdate(Revision):
     page: Literal["household", "accounts", "income", "bills", "services", "savings", "review", "finish"]
     draft: OnboardingDraft
+
+    @field_validator("draft")
+    @classmethod
+    def validate_new_accounts(cls, draft):
+        if any(not account.has_new_id() for account in draft.accounts):
+            raise ValueError("Invalid account ID")
+        return draft
 
 
 class OnboardingState(Revision):

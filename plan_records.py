@@ -37,6 +37,29 @@ def service_ids(connection):
     ).all())
 
 
+def restore_service_commitments(records, stored_services, stored_costs):
+    """Keep existing direct service IDs and billing days that card drafts cannot express."""
+    costs = {row["id"]: row for row in records["commitments"]}
+    restored = {}
+    for row in records["services"]:
+        key = row["id"]
+        prior = stored_services.get(key)
+        generated = f"service:{key}"
+        if not prior or row["commitment_id"] != generated:
+            continue
+        if prior.commitment_id != generated and prior.commitment_id in costs:
+            continue
+        saved = stored_costs[prior.commitment_id]
+        cost = costs[generated]
+        if cost["first_due"] is None:
+            cost["due_day"] = saved.due_day
+        cost["id"] = row["commitment_id"] = saved.id
+        restored[generated] = saved.id
+    for bill in records["bills"]:
+        if bill["commitment_id"] in restored:
+            bill["commitment_id"] = restored[bill["commitment_id"]]
+
+
 def sync_services(connection, ids):
     """Archive removed services and retain commitments only for explicit, active IDs."""
     connection.execute(update(Household).where(Household.state == "established").values(
