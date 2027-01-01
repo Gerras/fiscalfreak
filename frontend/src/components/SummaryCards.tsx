@@ -11,7 +11,7 @@ import { money, monthLabel } from "../utils";
 import { Brand } from "./Brand";
 import { StatCard, StatGrid } from "./ui";
 
-/** Share the dashboard frame, reporting period convention and currency with the preview. */
+/** Keep dashboard actions on the right and reporting details below the brand. */
 export function DashboardLayout({
   data,
   actions,
@@ -23,11 +23,11 @@ export function DashboardLayout({
 }) {
   return (
     <main className="mx-auto max-w-[1400px] space-y-5 px-3 py-5 sm:px-7 sm:py-7 lg:px-10">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <Brand />
-        {actions}
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <Brand compact={Boolean(actions)} />
+        {actions && <div className="ml-auto">{actions}</div>}
         {data && (
-          <p className="flex items-center gap-2 text-xs text-muted sm:text-sm">
+          <p className="flex basis-full items-center gap-2 text-xs text-muted sm:text-sm">
             <CalendarDays size={16} aria-hidden />
             {data.cycle_day ? `Estimated cycles (day ${data.cycle_day})` : "Calendar months"} ·
             Transaction dates
