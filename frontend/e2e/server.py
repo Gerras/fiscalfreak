@@ -83,9 +83,35 @@ def seed_imports(connection):
     finish_plan(connection, FinishRequest(revision=saved.revision, acknowledged=True))
 
 
+def seed_legacy(connection):
+    """A completed import with original account IDs, a retired slot and a linked statement."""
+    import finance_db
+
+    db = connection.connection.driver_connection
+    db.executescript("""
+        INSERT INTO household (id, state, name, first_month, reserve_cents)
+            VALUES (1, 'established', 'Maple House', '2027-03', 50000);
+        INSERT INTO accounts VALUES ('bank:****5678'), ('visa:****1234');
+        INSERT INTO plan_accounts (id, position, name, kind, spending) VALUES
+            ('bank:****5678', 0, 'Everyday', 'chequing', 1),
+            ('visa:****1234', 1, 'Maple Visa', 'card', 0);
+        INSERT INTO account_balances VALUES ('bank:****5678', '2027-03-10', 'opening', 300000);
+        INSERT INTO bills (id, position, legacy_index, name, funding_id, included, carry, exclude_from)
+            VALUES ('old', 0, 0, 'Old club', NULL, 1, 1, '2027-03'),
+                   ('statement', 1, 1, 'Visa', 'bank:****5678', 1, 0, NULL);
+        INSERT INTO statement_cards VALUES ('visa:****1234', 'statement');
+        INSERT INTO bill_months VALUES ('2027-03', 'statement', 30000, 12000, '2027-03-17', 0);
+        INSERT INTO monthly_payments VALUES (1, '2027-02', 'Confirmed');
+    """)
+    finance_db.write_monthly(db, dict(
+        asOf="2027-02-28", cash=250000, reserve=50000, remaining=[0, 0],
+        history={"2027-02": [2500, 20000, 22500]},
+    ))
+
+
 def create_app(folder, mode):
     """Bypass .env and local profiles before importing any financial modules."""
-    if mode not in ("seeded", "imports", "empty"):
+    if mode not in ("seeded", "imports", "legacy", "empty"):
         raise ValueError("Unexpected E2E mode")
     root = Path(__file__).resolve().parents[2]
     if not folder.name.startswith("fiscalfreak-e2e-") or not folder.is_dir() or any(folder.iterdir()):
@@ -113,6 +139,8 @@ def create_app(folder, mode):
             seed(connection)
         elif mode == "imports":
             seed_imports(connection)
+        elif mode == "legacy":
+            seed_legacy(connection)
         elif not finance_db.is_pristine(connection.connection.driver_connection):
             raise RuntimeError("Expected a pristine E2E database")
     return app

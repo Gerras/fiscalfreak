@@ -72,6 +72,63 @@ def test_empty_and_local_plans_ignore_example_bills(migrated_db):
     assert plans == {"2027-03": {"revision": 0, "plan": {}}}
 
 
+def test_completed_legacy_plan_keeps_history_and_projects_active_obligations(migrated_db):
+    imported = dict(
+        asOf="2027-02-28", cash=25000, reserve=500, remaining=[0, 300, None],
+        history={"2027-01": [1000, 400, 750, 2150], "2027-02": [1000, 400, None, 1400]},
+    )
+    with finance_db.transaction(write=True) as connection:
+        connection.exec_driver_sql("""
+            INSERT INTO household (id, state, first_month, reserve_cents)
+                VALUES (1, 'established', '2027-03', 2000)
+        """)
+        connection.exec_driver_sql("INSERT INTO accounts VALUES ('wallet'), ('card')")
+        connection.exec_driver_sql("INSERT INTO plan_accounts (id, spending) VALUES ('wallet', 1)")
+        connection.exec_driver_sql("""
+            INSERT INTO account_balances VALUES
+                ('wallet', '2027-02-27', 'legacy-bank', 24500),
+                ('wallet', '2027-03-01', 'opening', 31000)
+        """)
+        connection.exec_driver_sql("""
+            INSERT INTO commitments (id, frequency, amount_cents, effective_from, due_day, first_due)
+                VALUES ('rent', 'monthly', 1000, '2027-03-01', 12, '2027-03-12'),
+                       ('service:tv', 'monthly', 400, '2027-03-01', 25, '2027-03-25')
+        """)
+        connection.exec_driver_sql("""
+            INSERT INTO bills (id, position, legacy_index, name, funding_id, commitment_id, exclude_from)
+                VALUES ('rent', 0, 0, 'Rent', 'wallet', 'rent', '2027-03'),
+                       ('old', 1, 1, 'Old TV', NULL, NULL, '2027-03'),
+                       ('card', 2, 2, 'Visa', 'wallet', NULL, '2027-02'),
+                       ('service:tv', 3, NULL, 'TV', 'wallet', 'service:tv', NULL)
+        """)
+        connection.exec_driver_sql("INSERT INTO statement_cards VALUES ('card', 'card')")
+        connection.exec_driver_sql("""
+            INSERT INTO bill_months VALUES ('2027-03', 'rent', 1000, 0, '2027-03-12', 0),
+                                           ('2027-03', 'service:tv', 400, 200, '2027-03-25', 0)
+        """)
+        connection.exec_driver_sql("INSERT INTO monthly_payments VALUES (1, '2027-01', 'Confirmed')")
+        finance_db.write_monthly(connection.connection.driver_connection, imported)
+
+    with finance_db.transaction() as connection:
+        snapshot = planner_snapshot(connection)
+
+    assert snapshot["firstMonth"] == "2027-01"
+    assert snapshot["initialMonth"] == "2027-03"
+    assert snapshot["history"] == imported["history"]
+    assert snapshot["remaining"] == imported["remaining"]
+    assert snapshot["cash"] == 25000
+    assert snapshot["balances"] == {"2027-02-27": 24500, "2027-03-01": 31000}
+    assert snapshot["paidThrough"] == "2027-01"
+    rent, old, card, tv = snapshot["billDefaults"]
+    assert [bill["index"] for bill in (rent, old, card, tv)] == [0, 1, 2, 3]
+    assert old["historicalOnly"] and not rent.get("historicalOnly") and not card.get("historicalOnly")
+    assert card["card"]
+    assert rent["schedule"]["frequency"] == tv["schedule"]["frequency"] == "monthly"
+    assert tv["activeFrom"] == "2027-03"
+    assert snapshot["billMonths"]["2027-03"][0]["remaining"] == 0
+    assert snapshot["billMonths"]["2027-03"][3]["remaining"] == 200
+
+
 def test_imported_slots_and_overrides_keep_their_original_indices(migrated_db):
     snapshot = dict(
         asOf="2027-02-10", cash=25000, reserve=0, remaining=[None, 0],

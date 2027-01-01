@@ -146,6 +146,7 @@ async def test_invalid_draft_is_rejected_without_echoing_values(client, changes)
 
 @pytest.mark.parametrize("changes", [
     pytest.param({"id": " "}, id="blank-id"),
+    pytest.param({"id": "bank:demo*0012"}, id="reserved-legacy-id"),
     pytest.param({"id": "x" * 65}, id="long-id"),
     pytest.param({"balance": 1.23}, id="numeric-balance"),
     pytest.param({"spending": 1}, id="numeric-spending"),

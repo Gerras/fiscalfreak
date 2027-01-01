@@ -4,11 +4,13 @@ import { DataTable, type TableColumn } from "../components/table/DataTable";
 import { Button, Card } from "../components/ui";
 import { money } from "../utils";
 import { type Fields, labels, type Overrides, settings } from "./monthlyPlan";
+import { billApplies } from "./monthlySources";
 import type { totals } from "./monthlyTotals";
 
 /** Edit full and remaining bill amounts, payment flags and monthly settings. */
 export function MonthlyBills({
   source,
+  month,
   fields,
   base,
   edits,
@@ -19,6 +21,7 @@ export function MonthlyBills({
   change,
 }: {
   source: MonthlySnapshot;
+  month: string;
   fields: Fields;
   base: Fields;
   edits: Overrides;
@@ -37,8 +40,15 @@ export function MonthlyBills({
   }
 
   const bills = source.names
-    .map((name, position) => ({ name, position, i: source.billDefaults[position].index }))
-    .filter(({ i }) => Object.hasOwn(fields, `amount-${i}`));
+    .map((name, position) => {
+      const { index, schedule } = source.billDefaults[position];
+      return { name, position, i: index, scheduled: schedule && month >= schedule.start };
+    })
+    .filter(
+      ({ i, position }) =>
+        billApplies(source.billDefaults[position], source.initialMonth, month) &&
+        Object.hasOwn(fields, `amount-${i}`),
+    );
   if (bills.length === 0) {
     return <Card title="Bills">No bills due this month.</Card>;
   }
@@ -123,8 +133,8 @@ export function MonthlyBills({
         center: true,
         headerClassName: "px-2",
         value: ({ i }) => Number(fields[`${field}-${i}`]),
-        cell: ({ name, i, position }) =>
-          field === "carry" && source.billDefaults[position].schedule ? (
+        cell: ({ name, i, scheduled }) =>
+          field === "carry" && scheduled ? (
             <span className="text-xs text-muted">Scheduled</span>
           ) : (
             <input
@@ -191,7 +201,10 @@ export function MonthlyBills({
             {Object.entries(edits).map(([key, value]) => {
               const [field, index] = key.split("-");
               const bill = bills.find(({ i }) => i === Number(index));
-              const name = index == null ? labels[field] : `${bill?.name} · ${labels[field]}`;
+              if (index != null && !bill) {
+                return null;
+              }
+              const name = bill ? `${bill.name} · ${labels[field]}` : labels[field];
               return (
                 <div
                   key={key}

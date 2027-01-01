@@ -13,8 +13,8 @@ const startupMs = 15_000;
 const shutdownMs = 5_000;
 const cleanupRetries = 3;
 
-/** Start with dashboard data, a household ready to import, or an untouched database. */
-type Mode = "seeded" | "imports" | "empty";
+/** Choose a fictional household, a completed legacy import or an untouched database. */
+type Mode = "seeded" | "imports" | "legacy" | "empty";
 
 /** Keep the server alive for the callback and wait for its handles to close before cleanup. */
 export async function withServer(

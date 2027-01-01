@@ -3,7 +3,8 @@ import { amountColumn } from "../components/table/amountColumn";
 import { DataTable, type TableColumn } from "../components/table/DataTable";
 import { Card, StatusBadge } from "../components/ui";
 import { monthLabel } from "../utils";
-import { defaultPlan, isConfirmed, type Plans } from "./monthlyPlan";
+import { defaultPlan, type Plans } from "./monthlyPlan";
+import { billApplies, importedHistory, isConfirmed } from "./monthlySources";
 import { totals } from "./monthlyTotals";
 
 /** Open a historical month and show payment status only for confirmed periods. */
@@ -30,15 +31,17 @@ export function History({
     .sort()
     .reverse()
     .map((month) => {
-      const imported = source.history[month];
+      const imported = importedHistory(source, month);
       if (!imported) {
         const { base } = defaultPlan(source, plans, month);
         const fields = { ...base, ...plans[month]?.plan };
         const summary = totals(fields, source, month);
         return {
           month,
-          values: source.billDefaults.map(
-            ({ index }) => fields[`amount-${index}`] as number | null,
+          values: source.billDefaults.map((bill) =>
+            billApplies(bill, source.initialMonth, month)
+              ? (fields[`amount-${bill.index}`] as number | null)
+              : null,
           ),
           total: summary.missingTotal ? null : summary.total,
           status: undefined,
@@ -52,7 +55,9 @@ export function History({
       const amounts = imported.slice(0, -1);
       return {
         month,
-        values: source.billDefaults.map(({ index }) => amounts[index]),
+        values: source.billDefaults.map((bill) =>
+          billApplies(bill, source.initialMonth, month) ? amounts[bill.index] : null,
+        ),
         total: imported.at(-1),
         status: isConfirmed(source, month) ? status : undefined,
       };

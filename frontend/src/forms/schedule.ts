@@ -2,7 +2,9 @@ import type { BillDraft, BillSchedule } from "../api/generated";
 import { requiredDate } from "./drafts";
 
 /** Distinguish a repeating bill from a single payment in a billing period. */
-export function repeats(frequency: string): frequency is BillSchedule["frequency"] {
+export function repeats(
+  frequency: string,
+): frequency is Exclude<BillSchedule["frequency"], "monthly"> {
   return frequency === "weekly" || frequency === "biweekly" || frequency === "twice-monthly";
 }
 

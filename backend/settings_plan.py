@@ -7,13 +7,15 @@ from sqlalchemy import delete, insert, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 import finance_db
+import plan_records
+from monthly import historical_only
 from plan_calculations import REPEATED_BILLS
 from database.models import (
     AccountBalance, Bill, BillMonth, Commitment, Contribution, Household, Income, MonthlyPlan,
-    PlanAccount, Service, StatementCard, accounts,
+    PlanAccount, StatementCard, accounts,
 )
 from .plan_draft import PlanProblem, day, prepare_plan, require
-from .settings_costs import save_costs
+from .settings_costs import editable_service, save_costs, service_register
 from .schemas import OnboardingDraft, SettingsPlan, SettingsUpdate
 
 
@@ -48,9 +50,8 @@ def account_values(connection, active):
     return result
 
 
-def cost_values(connection, month):
+def cost_values(connection, month, costs, register):
     """Distinguish a service's own debit from a link to a separately entered bill."""
-    costs = {row.id: row for row in connection.execute(select(Commitment))}
     months = {row.bill_id: row for row in connection.execute(
         select(BillMonth).where(BillMonth.month == month)
     )}
@@ -60,6 +61,8 @@ def cost_values(connection, month):
 
     def details(cost, occurrence):
         if cost and cost.frequency in REPEATED_BILLS:
+            if not occurrence:
+                raise ValueError("Missing monthly bill record")
             return dict(
                 amount=money(cost.amount_cents), remaining=money(occurrence.remaining_cents),
                 frequency=cost.frequency, estimated=bool(cost.estimated), due=cost.first_due or "",
@@ -74,28 +77,33 @@ def cost_values(connection, month):
 
     bills, services, by_cost = [], [], {}
     for row in connection.execute(select(Bill).order_by(Bill.position)):
+        if historical_only(row, month, row.id in cards):
+            continue
         cost = costs.get(row.commitment_id)
         occurrence = months.get(row.id)
         if not (cost or occurrence):
             raise ValueError("Missing bill schedule")
         if cost:
-            by_cost[cost.id] = row.id
+            by_cost[cost.id] = row
         if not row.id.startswith("service:"):
             bills.append(dict(
                 id=row.id, name=row.name, fundingId=row.funding_id, cardIds=cards.get(row.id, []),
                 awaitingStatement=bool(occurrence and occurrence.awaiting_statement),
                 **details(cost, occurrence),
             ))
-    active = connection.execute(select(Service).where(Service.archived == 0).order_by(Service.legacy_position)).all()
-    register = finance_db.read_rules(connection.connection.driver_connection, "recurring")
-    if len(active) != len(register):
-        raise ValueError("Incomplete recurring register")
-    for index, (row, rule) in enumerate(zip(active, register)):
+    for row, rule in register.values():
         cost = costs[row.commitment_id]
-        bill = by_cost.get(row.commitment_id)
-        if (row.legacy_position != index or row.name != rule["name"] or
-                cost.amount_cents != round(rule["amount"] * 100) or cost.frequency != rule["frequency"]):
+        bill_row = by_cost.get(row.commitment_id)
+        if (cost.amount_cents != round(rule["amount"] * 100) or cost.frequency != rule["frequency"]
+                or (rule.get("billing_day") is not None and cost.due_day != rule["billing_day"])):
             raise ValueError("Recurring service does not match its commitment")
+        if not editable_service(row, rule):
+            if bill_row:
+                raise ValueError("Inactive or unassigned service still has a bill")
+            continue
+        bill = bill_row.id if bill_row else None
+        if bill_row and bill_row.funding_id != row.payment_id:
+            raise ValueError("Service and bill use different payment accounts")
         if bill and bill.startswith("service:") and bill != f"service:{row.id}":
             raise ValueError("Missing direct debit service")
         linked = bill and bill != f"service:{row.id}"
@@ -107,8 +115,7 @@ def cost_values(connection, month):
             id=row.id, name=row.name, billId=bill if linked else "",
             paymentId="" if linked else row.payment_id, **values,
         ))
-    active_ids = {row.id for row in active}
-    if any(key.startswith("service:") and key[8:] not in active_ids for key in by_cost.values()):
+    if any(row.id.startswith("service:") and row.id[8:] not in register for row in by_cost.values()):
         raise ValueError("Missing direct debit service")
     return section(bills), section(services)
 
@@ -126,8 +133,11 @@ def read_settings(connection):
                   overrides=finance_db.read_plans(db))
     try:
         if household.reserve_cents is None or any(not row.kind for row in active):
-            raise ValueError("Incomplete legacy plan")
-        bills, services = cost_values(connection, household.first_month)
+            return SettingsPlan(**result, plan=OnboardingDraft(household=header, accounts=[]),
+                                readOnlyReason="Complete the legacy plan’s account details and reserve before editing.")
+        stored = {row.id: row for row in connection.execute(select(Commitment))}
+        register = service_register(connection)
+        bills, services = cost_values(connection, household.first_month, stored, register)
         income = section([dict(
             id=row.id, name=row.name, amount=money(row.amount_cents), accountId=row.destination_id,
             frequency=row.frequency, payday=row.payday or "", day=str(row.day or ""),
@@ -142,7 +152,7 @@ def read_settings(connection):
         plan = OnboardingDraft(household=header, accounts=account_values(connection, active),
                                income=income, bills=bills, services=services, savings=savings)
         records, _ = prepare_plan(plan, household.plan_revision)
-        stored = {row.id: row for row in connection.execute(select(Commitment))}
+        plan_records.restore_service_commitments(records, {key: row for key, (row, _) in register.items()}, stored)
         for row in records["commitments"]:
             cost = stored[row["id"]]
             if cost.amount_cents != row["amount_cents"] or cost.due_day != row["due_day"]:
@@ -207,6 +217,8 @@ def save_settings(connection, submission: SettingsUpdate):
                     update={"provider": providers.get(row.id, "")}
                 ) for row in edit.values
             ]
+            require(all(row.id in providers or row.has_new_id() for row in edit.values),
+                    "accounts", "Choose a new ID for each new account.")
             fields["savings"]["existing"] = "listed" if any(r.kind == "savings" for r in edit.values) else "none"
         plan = OnboardingDraft.model_validate(fields)
         require(plan.household.firstMonth == previous.household.firstMonth, "household",

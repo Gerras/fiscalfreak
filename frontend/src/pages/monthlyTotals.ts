@@ -1,6 +1,7 @@
 import type { MonthlySnapshot } from "../api/generated";
 import { paymentDays } from "../forms/schedule";
-import { type Fields, isConfirmed } from "./monthlyPlan";
+import type { Fields } from "./monthlyPlan";
+import { billApplies, isConfirmed } from "./monthlySources";
 
 /** Count full amounts once and subtract only outstanding obligations funded by spending cash. */
 export function totals(fields: Fields, source: MonthlySnapshot, month: string) {
@@ -11,8 +12,9 @@ export function totals(fields: Fields, source: MonthlySnapshot, month: string) {
     missingMid = false,
     missingTotal = false;
   const confirmed = isConfirmed(source, month);
-  for (const { index: i, spending, schedule } of source.billDefaults) {
-    if (!Object.hasOwn(fields, `amount-${i}`)) {
+  for (const bill of source.billDefaults) {
+    const { index: i, spending, schedule } = bill;
+    if (!billApplies(bill, source.initialMonth, month) || !Object.hasOwn(fields, `amount-${i}`)) {
       continue;
     }
     const amount = fields[`amount-${i}`] as number | null;
@@ -37,7 +39,7 @@ export function totals(fields: Fields, source: MonthlySnapshot, month: string) {
     if (fields[`midmonth-${i}`]) {
       // Payments already made settle the oldest dates first, as in setup.
       const later =
-        schedule && month >= schedule.start
+        schedule && schedule.frequency !== "monthly" && month >= schedule.start
           ? paymentDays(month, schedule).filter((day) => day > 15).length * schedule.amount
           : 0;
       mid += Math.max(0, (remaining ?? 0) - later);

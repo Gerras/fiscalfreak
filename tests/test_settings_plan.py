@@ -297,9 +297,153 @@ async def test_unfinished_setup_and_legacy_data_are_protected(client):
         db.execute("INSERT INTO bills (id, name, position, legacy_index) VALUES ('legacy', 'Rent', 0, 0)")
         finance_db.write_plan(db, "2027-03", 1, {"amount-0": 10000, "remaining-0": 0})
     existing = await read(client)
-    assert existing["readOnlyReason"] == "This household lacks a complete editable plan."
+    assert existing["readOnlyReason"] == "Complete the legacy plan’s account details and reserve before editing."
     assert existing["overrides"]["2027-03"]["plan"] == {"amount-0": 10000, "remaining-0": 0}
     response = await change(client, existing, "household", maple()["household"])
     assert response.status_code == 409
     assert response.json() == {"detail": existing["readOnlyReason"]}
     assert await read(client) == existing
+
+
+@pytest.fixture
+async def migrated_plan(client):
+    """Model an imported account mapping and an existing register with two planned payments."""
+    draft = maple()
+    draft["services"] = dict(answer="none", rows=[])
+    assert (await finish(client, await save(client, draft), acknowledged=True)).status_code == 200
+    with finance_db.transaction(write=True) as connection:
+        db = connection.connection.driver_connection
+        bank = "bank:demo*0012"
+        db.execute("INSERT INTO accounts (id) VALUES (?)", (bank,))
+        db.execute("UPDATE plan_accounts SET id=?, provider='scotia-bank' WHERE id='bank'", (bank,))
+        db.execute("UPDATE account_balances SET account_id=? WHERE account_id='bank'", (bank,))
+        db.execute("UPDATE income SET destination_id=?", (bank,))
+        db.execute("UPDATE bills SET funding_id=?, legacy_index=position", (bank,))
+        db.execute("UPDATE contributions SET source_id=?", (bank,))
+        db.execute("""INSERT INTO bills (id, name, position, legacy_index, exclude_from)
+                      VALUES ('past', 'Old fees', 3, 3, '2027-03')""")
+        db.execute("""INSERT INTO bill_months (bill_id, month, amount_cents, remaining_cents, due)
+                      VALUES ('past', '2027-03', 5400, 0, '2027-03-01')""")
+        finance_db.write_rules(connection, "recurring", [
+            dict(name="Old membership", amount=10, status="cancelled", frequency="monthly",
+                 review_after="2027-02-01", note="Cancelled"),
+            dict(name="Gym", amount=25, status="active", frequency="monthly", billing_day=14,
+                 category="Fitness", note="Weekly visits"),
+            dict(name="Trial", amount=5, status="one-time", frequency="monthly", review_after="2027-01-01"),
+            dict(name="Orchard TV", amount=20, status="active", frequency="monthly", billing_day=5,
+                 category="Entertainment", renewal_month="2027-06"),
+            dict(name="Unknown", amount=8, status="active", frequency="monthly", note="Confirm payment"),
+            dict(name="Personal", amount=12, status="excluded", frequency="annual"),
+        ])
+        db.execute("UPDATE services SET payment_id=? WHERE name='Gym'", (bank,))
+        db.execute("UPDATE services SET payment_id='visa' WHERE name='Orchard TV'")
+        db.execute("""UPDATE commitments SET effective_from='2027-03-01', estimated=0
+                      WHERE id IN (SELECT commitment_id FROM services WHERE payment_id IS NOT NULL)""")
+        db.execute("""UPDATE commitments SET first_due='2027-03-14'
+                      WHERE id=(SELECT commitment_id FROM services WHERE name='Gym')""")
+        db.execute("""INSERT INTO bills (id, name, position, commitment_id, funding_id, midmonth, included, carry)
+                      SELECT 'service:' || id, name, 4, commitment_id, payment_id, 1, 1, 0
+                      FROM services WHERE name='Gym'""")
+        db.execute("""INSERT INTO bill_months (bill_id, month, amount_cents, remaining_cents, due)
+                      SELECT id, '2027-03', 2500, 2500, '2027-03-14' FROM bills WHERE position=4""")
+    return await read(client)
+
+
+@pytest.mark.parametrize("due, expected", [
+    pytest.param("", 1, id="preserve-undated-default"),
+    pytest.param("2027-03-20", 0, id="use-supplied-date"),
+])
+async def test_statement_uses_legacy_midmonth_default_until_due_date(client, migrated_plan, due, expected):
+    with finance_db.session(write=True) as db:
+        db.execute("UPDATE bills SET midmonth=1 WHERE id='card'")
+    bills = migrated_plan["plan"]["bills"]
+    statement = bills["rows"][2]
+    assert statement["awaitingStatement"] and statement["due"] == ""
+    statement["due"] = due
+    response = await change(client, migrated_plan, "bills", bills)
+    assert response.status_code == 200
+    assert response.json()["plan"]["bills"] == bills
+    with finance_db.session() as db:
+        assert db.execute("SELECT midmonth FROM bills WHERE id='card'").fetchone()[0] == expected
+
+
+async def test_migrated_plan_saves_accounts_bills_and_services_without_replacing_history(client, migrated_plan):
+    current = migrated_plan
+    assert current["readOnlyReason"] is None
+    plan = current["plan"]
+    assert [row["id"] for row in plan["bills"]["rows"]] == ["rent", "web", "card"]
+    assert [row["name"] for row in plan["services"]["rows"]] == ["Gym", "Orchard TV"]
+    with finance_db.session() as db:
+        original = finance_db.read_rules(db, "recurring")
+        identities = [tuple(row) for row in db.execute(
+            "SELECT id, commitment_id, legacy_position FROM services ORDER BY legacy_position"
+        )]
+        history = tuple(db.execute("SELECT * FROM bills WHERE id='past'").fetchone())
+
+    plan["accounts"][0]["name"] = "Everyday"
+    plan["bills"]["rows"][0]["amount"] = "1600.00"
+    plan["services"]["rows"][0].update(amount="30.00", due="2027-03-15")
+    plan["services"]["rows"][1]["amount"] = "21.00"
+    for section in ("accounts", "bills", "services"):
+        response = await change(client, current, section, plan[section])
+        assert response.status_code == 200
+        current = response.json()
+        assert current["plan"][section] == plan[section]
+    assert await read(client) == current
+    with finance_db.session() as db:
+        rules = finance_db.read_rules(db, "recurring")
+        assert rules == [
+            original[0], dict(original[1], amount=30, billing_day=15), original[2],
+            dict(original[3], amount=21), original[4], original[5],
+        ]
+        assert [tuple(row) for row in db.execute(
+            "SELECT id, commitment_id, legacy_position FROM services ORDER BY legacy_position"
+        )] == identities
+        assert tuple(db.execute("SELECT * FROM bills WHERE id='past'").fetchone()) == history
+        assert db.execute("SELECT amount_cents FROM bill_months WHERE bill_id='past'").fetchone()[0] == 5400
+        assert db.execute("SELECT name FROM plan_accounts WHERE id='bank:demo*0012'").fetchone()[0] == "Everyday"
+        assert [tuple(row) for row in db.execute(
+            "SELECT amount_cents, due_day FROM commitments JOIN services ON commitments.id=services.commitment_id "
+            "WHERE payment_id IS NOT NULL ORDER BY legacy_position"
+        )] == [(3000, 15), (2100, 5)]
+        assert db.execute("SELECT commitment_id FROM bills WHERE position=4").fetchone()[0] == identities[1][1]
+        assert db.execute("SELECT count(*) FROM commitments WHERE id LIKE 'service:%'").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("identifier", ["new:bank", "new*bank"])
+async def test_cannot_create_an_account_with_legacy_punctuation(client, established, identifier):
+    accounts = deepcopy(established["plan"]["accounts"])
+    accounts.append(dict(accounts[0], id=identifier, name="New"))
+    response = await change(client, established, "accounts", accounts)
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Choose a new ID for each new account."}
+    assert await read(client) == established
+
+
+async def test_service_edit_cannot_reuse_the_id_of_an_unassigned_register_entry(client, migrated_plan):
+    services = deepcopy(migrated_plan["plan"]["services"])
+    with finance_db.session() as db:
+        key = db.execute("SELECT id FROM services WHERE name='Unknown'").fetchone()[0]
+    services["rows"].append(dict(services["rows"][1], id=key, name="New"))
+    response = await change(client, migrated_plan, "services", services)
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Choose a new ID for each new service."}
+    assert await read(client) == migrated_plan
+
+
+
+@pytest.mark.parametrize("change_sql", [
+    pytest.param("UPDATE bills SET exclude_from='2027-04' WHERE id='past'", id="future-exclusion"),
+    pytest.param("UPDATE bills SET funding_id='bank:demo*0012' WHERE id='past'", id="funded-bill"),
+    pytest.param("UPDATE commitments SET due_day=6 WHERE id=(SELECT commitment_id FROM services "
+                 "WHERE name='Orchard TV')", id="card-billing-day-conflict"),
+])
+async def test_migrated_plan_with_unresolved_obligations_is_read_only(client, migrated_plan, change_sql):
+    with finance_db.session(write=True) as db:
+        db.execute(change_sql)
+    current = await read(client)
+    assert current["readOnlyReason"] == "This household lacks a complete editable plan."
+    response = await change(client, current, "accounts", migrated_plan["plan"]["accounts"])
+    assert response.status_code == 409
+    assert response.json() == {"detail": current["readOnlyReason"]}
+    assert await read(client) == current

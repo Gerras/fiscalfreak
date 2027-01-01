@@ -1,6 +1,7 @@
 import type { MonthlyData, MonthlyPlan, MonthlySnapshot } from "../api/generated";
 import { describeDays, paymentDays } from "../forms/schedule";
 import { money, monthLabel } from "../utils.ts";
+import { billApplies, importedHistory, isConfirmed, statementsFor } from "./monthlySources";
 
 /** Explicit edits for one month. */
 export type Overrides = MonthlyPlan["plan"];
@@ -17,33 +18,10 @@ export const labels: Record<string, string> = {
   ...settings,
 };
 
-/** Apply historical payment confirmations only to their original months. */
-export function isConfirmed(source: MonthlySnapshot, month: string) {
-  return (
-    !!source.paidThrough && month <= source.paidThrough && Object.hasOwn(source.history, month)
-  );
-}
-
-/** Prefer linked bill indices and accept legacy names only when they identify one card bill. */
-function statementsFor(source: MonthlySnapshot, month: string, position: number) {
-  const { card, index } = source.billDefaults[position];
-  if (!card) {
-    return [];
-  }
-  const name = source.names[position];
-  const unique = source.names.every(
-    (other, i) => i === position || other !== name || !source.billDefaults[i].card,
-  );
-  return source.statements.filter((s) => {
-    const matched = s.billIndex != null ? s.billIndex === index : unique && s.card === name;
-    return matched && s.due.startsWith(month);
-  });
-}
-
 /** Resolve bill defaults and the most recent balance applicable to the selected month. */
 export function defaultPlan(source: MonthlySnapshot, plans: Plans, month: string) {
   const importedMonth = source.asOf.slice(0, 7);
-  const imported = source.history[month]?.slice(0, -1) ?? [];
+  const imported = importedHistory(source, month)?.slice(0, -1) ?? [];
   const local = source.billMonths[month];
   const confirmed = isConfirmed(source, month);
   const pastPlans = Object.keys(plans)
@@ -66,8 +44,12 @@ export function defaultPlan(source: MonthlySnapshot, plans: Plans, month: string
     .filter((day) => day.slice(0, 7) <= month)
     .sort()
     .at(-1);
+  const preferAccountOnTie =
+    source.spendingCash && !!source.initialMonth && month >= source.initialMonth;
   const useImport =
-    month >= importedMonth && source.cash != null && (!lastDate || lastDate <= source.asOf);
+    month >= importedMonth &&
+    source.cash != null &&
+    (!lastDate || lastDate < source.asOf || (lastDate === source.asOf && !preferAccountOnTie));
   const balanceDate = useImport ? source.asOf : lastDate;
   const balanceLabel = source.spendingCash ? "Spending cash" : "Bank balance";
   const cashSource = balanceDate ? `${balanceLabel} · ${balanceDate}` : "Balance unavailable";
@@ -81,6 +63,10 @@ export function defaultPlan(source: MonthlySnapshot, plans: Plans, month: string
   let missingStatement = false;
   source.names.forEach((_, position) => {
     const defaults = source.billDefaults[position];
+    if (!billApplies(defaults, source.initialMonth, month)) {
+      notes.push("");
+      return;
+    }
     const i = defaults.index;
     const schedule = defaults.schedule;
     const days = schedule && month >= schedule.start ? paymentDays(month, schedule) : [];
@@ -91,7 +77,10 @@ export function defaultPlan(source: MonthlySnapshot, plans: Plans, month: string
       `include-${i}`,
       defaults.include && (!defaults.excludeFrom || month < defaults.excludeFrom),
     );
-    base[`carry-${i}`] = !schedule && previous(`carry-${i}`, defaults.carry);
+    base[`carry-${i}`] =
+      (!schedule || month < schedule.start) &&
+      !defaults.historicalOnly &&
+      previous(`carry-${i}`, defaults.carry);
     // An annual or quarterly bill may have no occurrence in the initial plan.
     if (
       !saved &&
@@ -106,7 +95,11 @@ export function defaultPlan(source: MonthlySnapshot, plans: Plans, month: string
     let note = saved?.due ? `Due ${saved.due}` : "";
     if (schedule && days.length > 0 && (saved || amount == null)) {
       amount ??= schedule.amount * days.length;
-      note = `Due ${describeDays(month, days)} · ${money(schedule.amount)} each`;
+      if (schedule.frequency !== "monthly") {
+        note = `Due ${describeDays(month, days)} · ${money(schedule.amount)} each`;
+      } else if (!saved?.due) {
+        note = `Due ${describeDays(month, days)}`;
+      }
     }
     const matches = statementsFor(source, month, position);
     const statement = matches.length === 1 ? matches[0] : undefined;
@@ -145,7 +138,7 @@ export function defaultPlan(source: MonthlySnapshot, plans: Plans, month: string
     let remaining = amount;
     if (saved && !(saved.awaitingStatement && statement && saved.remaining == null)) {
       remaining = saved.remaining;
-    } else if (month === importedMonth) {
+    } else if (month === importedMonth && (!source.initialMonth || month < source.initialMonth)) {
       // Only an imported full amount gives a blank legacy current entry its original meaning.
       remaining = source.remaining[i] ?? (imported[i] == null ? amount : 0);
     }

@@ -51,3 +51,42 @@ test("twice-monthly bills keep both payments when both days fall on leap day", (
   expect(notes[0]).toContain("Tue 29, Tue 29");
   expect(totals(base, source, "2028-02")).toMatchObject({ total: 200000, due: 200000, mid: 0 });
 });
+
+test("a monthly debit renews at the full amount after a paid first month", () => {
+  const schedule = createBillSchedule({
+    frequency: "monthly",
+    amount: 3700,
+    day: "31",
+    due: "2027-03-31",
+  });
+  const source = createMonthlySnapshot({
+    names: ["Club"],
+    billDefaults: [createBillDefaults({ schedule, activeFrom: "2027-03" })],
+    billMonths: {
+      "2027-03": { 0: createBillMonth({ amount: 3700, remaining: 0, due: "2027-03-31" }) },
+    },
+  });
+  const { base, notes } = defaultPlan(source, {}, "2027-04");
+  expect(notes[0]).toContain("Fri 30");
+  expect(totals(base, source, "2027-04")).toMatchObject({ total: 3700, due: 3700, mid: 0 });
+  expect(totals({ ...base, "midmonth-0": true }, source, "2027-04").mid).toBe(3700);
+});
+
+test("a twice-monthly legacy bill subtracts only the outstanding first instalment by the 15th", () => {
+  const schedule = createBillSchedule({
+    frequency: "twice-monthly",
+    day: "10",
+    secondDay: "20",
+    due: "",
+  });
+  const source = createMonthlySnapshot({
+    names: ["Loan"],
+    billDefaults: [createBillDefaults({ schedule, midmonth: true })],
+    history: { "2027-03": [250000, 250000] },
+    billMonths: {
+      "2027-03": { 0: createBillMonth({ amount: 200000, remaining: 155000, due: "2027-03-10" }) },
+    },
+  });
+  const { base } = defaultPlan(source, {}, "2027-03");
+  expect(totals(base, source, "2027-03")).toMatchObject({ total: 200000, due: 155000, mid: 55000 });
+});

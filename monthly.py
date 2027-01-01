@@ -19,7 +19,16 @@ def minor_units(value):
     return int(round(Decimal(str(value).replace(",", "").replace("$", "")) * 100))
 
 
-def _bill_defaults(connection, snapshot):
+def historical_only(bill, first_month, has_card):
+    """Identify an excluded legacy slot with no obligation in the completed plan."""
+    return bool(
+        bill.legacy_index is not None and first_month and bill.exclude_from
+        and bill.exclude_from <= first_month and bill.funding_id is None
+        and bill.commitment_id is None and not has_card
+    )
+
+
+def _bill_defaults(connection, snapshot, first_month=None):
     """Keep original override keys for migrated bills and use saved positions for new bills."""
     names, defaults = [], []
     card = select(StatementCard.bill_id).where(StatementCard.bill_id == Bill.id).exists()
@@ -36,7 +45,13 @@ def _bill_defaults(connection, snapshot):
         defaults.append(dict(index=index, card=bool(row["card"]), spending=row["spending"] != 0,
                              midmonth=bool(row["midmonth"]), include=bool(row["included"]),
                              carry=bool(row["carry"]), excludeFrom=row["exclude_from"]))
-        if row["frequency"] in REPEATED_BILLS:
+        if historical_only(row, first_month, row["card"]):
+            defaults[-1]["historicalOnly"] = True
+        if row["legacy_index"] is None and first_month:
+            defaults[-1]["activeFrom"] = first_month
+        if row["frequency"] in REPEATED_BILLS or (
+            row["frequency"] == "monthly" and row["effective_from"] and row["due_day"]
+        ):
             defaults[-1]["schedule"] = dict(
                 frequency=row["frequency"], start=row["effective_from"][:7], amount=row["amount_cents"],
                 due=row["first_due"] or "", day=str(row["due_day"] or ""),
@@ -93,7 +108,8 @@ def planner_snapshot(connection):
     household = connection.execute(select(Household.first_month, Household.reserve_cents)).one_or_none()
     if household and household.reserve_cents is not None:
         snapshot["reserve"] = household.reserve_cents
-    names, defaults = _bill_defaults(connection, snapshot)
+    initial_month = household.first_month if household and household.reserve_cents is not None else None
+    names, defaults = _bill_defaults(connection, snapshot, initial_month)
     snapshot.update(names=names, billDefaults=defaults, billMonths={}, contributions={})
     snapshot["spendingCash"], snapshot["balances"] = _cash_balances(connection)
     occurrences = select(BillMonth.month, func.coalesce(Bill.legacy_index, Bill.position),
@@ -113,7 +129,7 @@ def planner_snapshot(connection):
     months.update(connection.scalars(select(MonthlyPlan.month)))
     if household and household.first_month:
         months.add(household.first_month)
-    snapshot["initialMonth"] = household.first_month if household and household.reserve_cents is not None else None
+    snapshot["initialMonth"] = initial_month
     snapshot["firstMonth"] = min(months, default="2000-01")
     payments = db.execute("SELECT paid_through FROM monthly_payments").fetchone()
     snapshot["paidThrough"] = payments[0] if payments else None

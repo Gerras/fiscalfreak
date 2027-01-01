@@ -92,6 +92,19 @@ test("the newest bank balance replaces imported cash", () => {
   assert.equal(defaultPlan(source, {}, "2026-12").base.cash, 90000);
 });
 
+test("an edited spending balance wins a date tie from the first completed month", () => {
+  const source = createImportedMonthlySnapshot({
+    initialMonth: "2027-01",
+    spendingCash: true,
+    balances: { "2026-12-14": 90000 },
+  });
+  assert.equal(defaultPlan(source, {}, "2026-12").base.cash, 100000);
+  assert.equal(defaultPlan(source, {}, "2027-01").base.cash, 90000);
+  assert.equal(defaultPlan(source, {}, "2027-02").base.cash, 90000);
+  const newerImport = { ...source, asOf: "2027-01-15", cash: 120000 };
+  assert.equal(defaultPlan(newerImport, {}, "2027-01").base.cash, 120000);
+});
+
 test("one statement replaces only the matching card amount", () => {
   const source = createImportedMonthlySnapshot({ statements: [createStatement()] });
   const { base, notes } = defaultPlan(source, {}, "2026-12");
