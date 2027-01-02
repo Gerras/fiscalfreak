@@ -91,6 +91,7 @@ class Forecast(Model):
 class ReviewItem(Model):
     id: str
     date: str
+    account: str
     description: str
     amount: int
     review_reason: str
@@ -121,7 +122,8 @@ class PageQuery(BaseModel):
 
 
 class ReviewQuery(PageQuery):
-    sort_by: Literal["date", "description", "amount", "review_reason"] = "date"
+    queue: Literal["attention", "pending"] = "attention"
+    sort_by: Literal["date", "account", "description", "amount", "review_reason"] = "date"
 
 
 class SpendingFilters(BaseModel):
@@ -146,6 +148,8 @@ class Page(Model):
 
 
 class ReviewPage(Page):
+    attention_count: int
+    pending_count: int
     items: list[ReviewItem]
 
 

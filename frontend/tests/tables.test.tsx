@@ -27,6 +27,8 @@ async function openQueue(path = "/#review") {
       const page = Math.min(Number(params.get("page")), pages);
       const rows = params.get("sort_by") === "amount" ? items.slice().reverse() : items;
       return HttpResponse.json({
+        attention_count: items.length,
+        pending_count: 0,
         total_count: items.length,
         total_pages: pages,
         page,
@@ -67,7 +69,7 @@ test("a stale bookmarked page is corrected to the last page returned by the API"
 
 test("a new page size is sent to the server and saved for this table", async () => {
   const { user, requests } = await openQueue();
-  await user.selectOptions(screen.getByLabelText("Needs review rows per page"), "10");
+  await user.selectOptions(screen.getByLabelText("Needs attention rows per page"), "10");
   await screen.findByText("1–10 of 26");
   expect(requests.at(-1)?.get("page_size")).toBe("10");
   expect(localStorage.getItem("fiscalfreak.table.review.size")).toBe("10");

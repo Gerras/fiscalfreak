@@ -87,7 +87,13 @@ async def test_review_download_matches_flagged_transaction_ids(migrated_client):
     assert "review" not in dashboard
     queue = (await migrated_client.get("/api/review")).json()
     assert queue["total_count"] == dashboard["review_count"]
+    assert queue["attention_count"] == queue["pending_count"] == 1
     assert "Repeat one-time purchase" in queue["items"][0]["review_reason"]
+    pending = (await migrated_client.get("/api/review?queue=pending")).json()
+    assert pending["total_count"] == 1
+    assert pending["items"][0]["review_reason"] == "Pending"
+    assert pending["items"][0]["account"] == "card"
+    assert pending["items"][0]["amount"] == 300
 
     review = await migrated_client.get("/review.csv")
     assert "attachment" in review.headers["content-disposition"]

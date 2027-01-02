@@ -3,7 +3,7 @@ import json
 from math import ceil
 
 import finance_db
-from analyze import review_reasons, spending_window
+from analyze import review_queues, spending_window
 from .schemas import (
     DayMatch, ReviewItem, ReviewPage, SpendingSummary, SpendingTransaction, TransactionPage,
 )
@@ -117,18 +117,25 @@ def review_page(db, query):
                classification_note, duplicate_flag
         FROM transactions ORDER BY date
     """)
-    flags = review_reasons(map(dict, rows), finance_db.read_rules(db, 'recurring'), options)
+    attention, pending = review_queues(map(dict, rows), finance_db.read_rules(db, 'recurring'), options)
+    flags = attention if query.queue == 'attention' else pending
     page = page_info(query, len(flags))
     sort = {
         'date': 't.date', 'amount': 't.amount_cents',
-        'description': 't.description COLLATE NOCASE', 'review_reason': 'f.value COLLATE NOCASE',
+        'account': "COALESCE(NULLIF(a.name, ''), t.account) COLLATE NOCASE",
+        'description': 't.description COLLATE NOCASE',
+        'review_reason': "COALESCE(NULLIF(f.value, ''), 'Pending') COLLATE NOCASE",
     }[query.sort_by]
     direction = 'DESC' if query.sort_direction == 'desc' else 'ASC'
     result = db.execute(f"""
-        SELECT t.id, t.date, t.description, t.amount_cents AS amount, f.value AS review_reason
+        SELECT t.id, t.date, COALESCE(NULLIF(a.name, ''), t.account) AS account,
+               t.description, t.amount_cents AS amount,
+               COALESCE(NULLIF(f.value, ''), 'Pending') AS review_reason
         FROM json_each(?) AS f JOIN transactions AS t ON t.id = f.key
+        LEFT JOIN plan_accounts AS a ON a.id = t.account
         ORDER BY {sort} {direction}, t.date DESC, t.account DESC, t.description DESC,
                  t.amount_cents DESC, t.id DESC
         LIMIT ? OFFSET ?
     """, (json.dumps(flags), query.page_size, (page['page'] - 1) * query.page_size))
-    return ReviewPage(**page, items=[ReviewItem(**row) for row in result])
+    return ReviewPage(**page, attention_count=len(attention), pending_count=len(pending),
+                      items=[ReviewItem(**row) for row in result])

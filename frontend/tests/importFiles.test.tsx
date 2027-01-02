@@ -184,7 +184,7 @@ test("reviewing the results opens the current queue and updated count", async ()
     "aria-selected",
     "true",
   );
-  expect(await screen.findByRole("table", { name: "Needs review" })).toHaveTextContent(
+  expect(await screen.findByRole("table", { name: "Needs attention" })).toHaveTextContent(
     "Mystery charge",
   );
 });

@@ -23,7 +23,7 @@ export function Review({ data, active }: { data: Dashboard; active: boolean }) {
   return (
     <>
       <Card
-        title="Needs review"
+        title="Review transactions"
         actions={
           <div className="flex flex-wrap gap-4 text-sm">
             <a href="/review.csv" download className="flex items-center gap-2">
@@ -37,10 +37,6 @@ export function Review({ data, active }: { data: Dashboard; active: boolean }) {
           </div>
         }
       >
-        <p className="mb-3 text-sm leading-relaxed text-muted">
-          These transactions need a second look. Check the Reason column for possible duplicates,
-          unclear categories or charges from cancelled subscriptions.
-        </p>
         <ReviewQueue active={active} />
       </Card>
       <h2 className="pt-2 text-lg font-semibold tracking-tight">
