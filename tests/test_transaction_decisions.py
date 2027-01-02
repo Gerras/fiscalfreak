@@ -71,6 +71,45 @@ def test_pending_transaction_rejects_a_decision(household_db, tmp_path):
         assert finance_db.read_transactions(db)[0]["category"] == "Uncategorized"
 
 
+def test_rename_cannot_hide_a_charge_after_cancellation(household_db, tmp_path):
+    path = tmp_path / "charge.csv"
+    path.write_text("date,account,merchant,amount,status\n"
+                    "2027-01-09,card,Video plan,12.00,posted\n", encoding="utf-8")
+    with finance_db.transaction(write=True) as connection:
+        db = connection.connection.driver_connection
+        finance_db.write_rules(connection, "merchants", [
+            dict(pattern="video plan", merchant="Example Video", category="Subscriptions"),
+        ])
+        finance_db.write_rules(connection, "recurring", [
+            dict(name="Example Video", amount=12, frequency="monthly", status="cancelled",
+                 review_after="2026-12-09"),
+        ])
+        rows, _, _ = analyze.reconcile(db, [path])
+        transaction_id = rows[0]["id"]
+
+    def check_warning():
+        with finance_db.session() as db:
+            _, review, _ = analyze.read_report(db)
+            charge, = review
+            assert charge["id"] == transaction_id
+            assert "Charge after cancellation" in charge["review_reason"]
+
+    check_warning()
+    with finance_db.transaction(write=True) as connection:
+        with pytest.raises(ValueError, match="cancellation"):
+            finance_db.save_decision(connection, transaction_id, merchant="Example Video Streaming",
+                                     category="Subscriptions", kind="expense", revision=0)
+    check_warning()
+    with finance_db.transaction(write=True) as connection:
+        finance_db.save_decision(connection, transaction_id, merchant="Example Video",
+                                 category="Entertainment", kind="expense", revision=0)
+    with finance_db.session(write=True) as db:
+        analyze.reconcile(db, [path])
+    check_warning()
+    with finance_db.session() as db:
+        assert finance_db.read_transactions(db)[0]["category"] == "Entertainment"
+
+
 def test_reports_reflect_latest_decision_and_reject_stale_edits(household_db, tmp_path):
     path = tmp_path / "purchase.csv"
     path.write_text("date,account,merchant,amount,status\n"

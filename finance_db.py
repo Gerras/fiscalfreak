@@ -284,10 +284,11 @@ def load_exports(db, paths):
 
 def save_decision(connection, transaction_id, *, merchant, category, kind, revision):
     """Save one occurrence in a write transaction. Revision zero expects no prior decision."""
-    from analyze import validate_kind
+    from analyze import norm, validate_kind, watched_merchants
 
     row = connection.execute(
         select(transactions.c.amount_cents, transactions.c.status,
+               transactions.c.date, transactions.c.merchant, transactions.c.kind,
                func.coalesce(TransactionDecision.revision, 0).label("revision"))
         .select_from(transactions.outerjoin(TransactionDecision.__table__))
         .where(transactions.c.id == transaction_id)
@@ -303,6 +304,13 @@ def save_decision(connection, transaction_id, *, merchant, category, kind, revis
     if kind == "review" or (kind == "reward" and row.amount_cents > 0):
         raise ValueError("Invalid transaction decision kind")
     validate_kind(kind, row.amount_cents)
+    if (row.kind == kind == "expense" and row.amount_cents > 0
+            and norm(row.merchant) != norm(merchant)):
+        # A rename can detach the charge from its recurring review cutoff.
+        db = connection.connection.driver_connection
+        watch = watched_merchants(read_rules(db, "recurring")).get(norm(row.merchant))
+        if watch and dt.date.fromisoformat(row.date) > watch[0]:
+            raise ValueError("Renaming this merchant would hide a cancellation or repeat purchase warning")
     classification = dict(merchant=merchant, category=category, kind=kind)
     values = dict(**classification, revision=revision + 1)
     connection.execute(
