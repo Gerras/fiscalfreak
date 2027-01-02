@@ -45,10 +45,10 @@ const starters = [
   "Other",
 ];
 
-/** Keep the payment direction consistent with the imported signed amount. */
-export function availableKinds(amount: number) {
+/** Respect the imported direction and retain the existing type for zero amounts. */
+export function availableKinds({ amount, kind: current }: EditableTransaction) {
   return Object.entries(kinds).filter(([kind]) => {
-    if (kind === "transfer") {
+    if (kind === "transfer" || (amount === 0 && kind === current)) {
       return true;
     }
     return kind === "expense" ? amount > 0 : amount < 0;
@@ -87,7 +87,7 @@ export function transactionChange(
   const name = values.category.trim();
   const category = fixedCategories[values.kind] ?? options.get(name.toLowerCase()) ?? name;
   if (
-    !availableKinds(transaction.amount).some(([kind]) => kind === values.kind) ||
+    !availableKinds(transaction).some(([kind]) => kind === values.kind) ||
     !merchant ||
     !category ||
     category.toLowerCase() === "uncategorized"

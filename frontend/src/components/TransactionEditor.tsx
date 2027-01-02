@@ -96,7 +96,7 @@ function Editor({
                   <option value="" disabled>
                     Choose a type
                   </option>
-                  {availableKinds(transaction.amount).map(([value, label]) => (
+                  {availableKinds(transaction).map(([value, label]) => (
                     <option key={value} value={value}>
                       {label}
                     </option>

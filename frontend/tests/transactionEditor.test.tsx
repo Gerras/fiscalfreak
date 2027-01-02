@@ -121,6 +121,24 @@ test("a card payment replaces a matching purchase with a single transfer", async
   });
 });
 
+test.each(["expense", "refund"] as const)("a zero %s stays single", async (kind) => {
+  const { user, props } = open({
+    transaction: createEditableTransaction({
+      amount: 0,
+      source: "correction",
+      kind,
+      category: "Books",
+    }),
+  });
+  expect(screen.getByLabelText("Type")).toHaveValue(kind);
+  expect(screen.queryByLabelText("Apply to")).toBeNull();
+  await user.type(screen.getByLabelText("Merchant"), " West");
+  await user.click(button("Preview"));
+  expect(props.onPreview).toHaveBeenCalledWith(
+    expect.objectContaining({ kind, merchant: "Pine Market West", scope: "single" }),
+  );
+});
+
 test("a credit offers refund, income and reward with single scope", async () => {
   const { user, props } = open({
     transaction: createEditableTransaction({ amount: -850, source: "other" }),
