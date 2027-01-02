@@ -11,13 +11,14 @@ from decimal import Decimal
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import DBAPIError
 
 import plan_records
 from database import migrations
 from database.connection import connect, engine_for
-from database.models import Base, MonthlyPlan, Savings
+from database.models import Base, MonthlyPlan, Savings, TransactionDecision, transactions
 from migrations.versions import initial, report_options
 from settings import DATA_DIR, ROOT
 
@@ -279,6 +280,38 @@ def load_exports(db, paths):
                 "SELECT account, start, end FROM coverage WHERE source=? ORDER BY account, start, end", (name,)):
             intervals.setdefault(account, []).append((dt.date.fromisoformat(start), dt.date.fromisoformat(end)))
         yield Path(name), rows, intervals
+
+
+def save_decision(connection, transaction_id, *, merchant, category, kind, revision):
+    """Save one occurrence in a write transaction. Revision zero expects no prior decision."""
+    from analyze import validate_kind
+
+    row = connection.execute(
+        select(transactions.c.amount_cents, transactions.c.status,
+               func.coalesce(TransactionDecision.revision, 0).label("revision"))
+        .select_from(transactions.outerjoin(TransactionDecision.__table__))
+        .where(transactions.c.id == transaction_id)
+    ).one_or_none()
+    if row is None:
+        raise ValueError("Unknown transaction")
+    if row.status != "posted":
+        raise ValueError("Only posted transactions can be classified")
+    if type(revision) is not int or revision != row.revision:
+        raise ValueError("Stale transaction decision")
+    if not merchant.strip() or not category.strip() or not kind:
+        raise ValueError("Incomplete transaction decision")
+    if kind == "review" or (kind == "reward" and row.amount_cents > 0):
+        raise ValueError("Invalid transaction decision kind")
+    validate_kind(kind, row.amount_cents)
+    classification = dict(merchant=merchant, category=category, kind=kind)
+    values = dict(**classification, revision=revision + 1)
+    connection.execute(
+        sqlite_insert(TransactionDecision).values(transaction_id=transaction_id, **values)
+        .on_conflict_do_update(index_elements=[TransactionDecision.transaction_id], set_=values)
+    )
+    # Reports and paged spending queries read the effective ledger directly.
+    connection.execute(update(transactions).where(transactions.c.id == transaction_id).values(**classification))
+    return revision + 1
 
 
 def save_transactions(db, rows):
