@@ -97,6 +97,12 @@ function DashboardView({ data, preview }: { data: Dashboard; preview?: SpendingT
     });
   }
 
+  /** Open the first page of Needs attention after the user chooses Review transactions. */
+  function openImportedReview() {
+    selectTab("review");
+    openAttention.current?.();
+  }
+
   /** Render shared reports with the live spending query mounted only for a household. */
   function sections(spending?: SpendingState) {
     const pages = {
@@ -169,16 +175,7 @@ function DashboardView({ data, preview }: { data: Dashboard; preview?: SpendingT
   return (
     <DashboardLayout
       data={data}
-      actions={
-        preview ? undefined : (
-          <ImportFiles
-            onReview={() => {
-              selectTab("review");
-              openAttention.current?.();
-            }}
-          />
-        )
-      }
+      actions={preview ? undefined : <ImportFiles onReview={openImportedReview} />}
     >
       {preview ? (
         sections()
