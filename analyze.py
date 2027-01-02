@@ -17,6 +17,13 @@ def money(x):
     return ('−' if x < 0 else '') + f'${abs(x)/100:,.2f}'
 def norm(s):
     return ' '.join(s.lower().strip().split())
+
+
+def exact_description_pattern(description):
+    """Match a complete normalized ledger description literally in an ordered merchant rule."""
+    return rf"\A{re.escape(norm(description))}\Z"
+
+
 def shift(y,m,n):
     v=y*12+m-1+n
     return divmod(v,12)[0],divmod(v,12)[1]+1
@@ -116,10 +123,7 @@ def read_ledger(reader, source, visa_account=None):
                 explicit[account].add((csv_date(start), csv_date(end)))
         if status not in ("posted", "pending") or not account or not name:
             raise ValueError("Invalid account, merchant or status")
-        if kind not in ("", "expense", "refund", "income", "transfer", "reward", "review"):
-            raise ValueError("Invalid transaction kind")
-        if (kind in ("refund", "income") and amount > 0) or (kind == "expense" and amount < 0):
-            raise ValueError("Invalid signed amount for kind")
+        validate_kind(kind, amount)
         rows.append(dict(date=date.isoformat(), account=account, description=name, amount=amount,
                          status=status, kind=kind, source=source))
     coverage = coverage_for(rows, explicit)
@@ -168,7 +172,14 @@ def ingest(paths, db=None):
             else:r['duplicate_flag']=''
             result.append(r)
     return sorted(result,key=lambda r:(r['date'],r['account'],r['description'],r['amount'],r['id'])),coverage
-def classify(r,rules):
+def validate_kind(kind, amount):
+    if kind not in ("", "expense", "refund", "income", "transfer", "reward", "review"):
+        raise ValueError("Invalid transaction kind")
+    if (kind in ("refund", "income") and amount > 0) or (kind == "expense" and amount < 0):
+        raise ValueError("Invalid signed amount for kind")
+
+
+def classify(r, rules, decision=None):
     name=r['description']
     for rule in rules:
         if not re.search(rule['pattern'],name,re.I):continue
@@ -186,6 +197,10 @@ def classify(r,rules):
             r['kind'] = rule['kind']
         break
     else:r['category']='Uncategorized';r['merchant']=name
+    # Keep the matching rule's review note and duplicate confirmation even with an override.
+    if decision is not None:
+        r.update(merchant=decision["merchant"], category=decision["category"], kind=decision["kind"])
+        return r
     r['kind']=r['kind'] or ('expense' if r['amount']>=0 else 'refund')
     if r['kind'] in ('transfer','income','reward'): r['category']={'transfer':'Transfers','income':'Income','reward':'Rewards'}[r['kind']]
     return r
@@ -371,8 +386,9 @@ def reconcile(db, paths, *, intake=True):
     rows, coverage = ingest(paths, db if intake else None)
     rules = finance_db.read_rules(db, "merchants")
     recurring = finance_db.read_rules(db, "recurring")
+    decisions = {row["transaction_id"]: row for row in db.execute("SELECT * FROM transaction_decisions")}
     for row in rows:
-        classify(row, rules)
+        classify(row, rules, decisions.get(row["id"]))
     if intake:
         summary(rows, coverage, finance_db.ReportOptions(), recurring)
         finance_db.save_transactions(db, rows)

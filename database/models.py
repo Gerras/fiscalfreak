@@ -57,6 +57,19 @@ transactions = Table(
     Index("transaction_dates", "date", "account"),
 )
 
+class TransactionDecision(Base):
+    """An explicit classification for one ledger occurrence."""
+
+    __tablename__ = "transaction_decisions"
+    __table_args__ = (CheckConstraint("revision > 0"),)
+
+    transaction_id: Mapped[str] = mapped_column(ForeignKey("transactions.id"), primary_key=True)
+    merchant: Mapped[str] = mapped_column(Text)
+    category: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(Text)
+    revision: Mapped[int]
+
+
 transaction_sources = Table(
     "transaction_sources", Base.metadata,
     Column("transaction_id", Text, ForeignKey("transactions.id", ondelete="CASCADE"),
