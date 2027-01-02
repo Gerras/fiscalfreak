@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import { beforeAll, expect, test } from "vitest";
 import { dashboard, market, page, period, summary } from "./fixtures";
@@ -36,10 +36,10 @@ test("removing a rejected CSV rechecks the remaining files before confirmation",
   expect(commits[0].get("token")).toBe("updated");
 });
 
-test("a duplicate-only selection stays blocked until a new file is added", async () => {
+test("dropping a new file onto a duplicate-only batch enables confirmation without importing", async () => {
   const duplicate = createImportFile({ status: "duplicate" });
   const fresh = createImportFile({ name: "card.csv", accounts: ["Visa", "Shared card"] });
-  installImports(
+  const { selections, commits } = installImports(
     createImportPreview({ files: [duplicate] }),
     createImportPreview({ files: [duplicate, fresh] }),
   );
@@ -47,8 +47,13 @@ test("a duplicate-only selection stays blocked until a new file is added", async
   await choose([new File(["bank"], "bank.csv")]);
   expect(await dialog.findByText("Already imported")).toBeVisible();
   expect(dialog.getByRole("button", { name: "Import" })).toBeDisabled();
-  await choose([new File(["card"], "card.csv")]);
+  const target = dialog.getByText(/Drag and drop/);
+  const dataTransfer = { types: ["Files"], files: [new File(["card"], "card.csv")] };
+  expect(fireEvent.dragOver(target, { dataTransfer })).toBe(false);
+  expect(fireEvent.drop(target, { dataTransfer })).toBe(false);
   expect(await dialog.findByText(/Visa, Shared card/)).toBeVisible();
+  expect(selections[1].getAll("files")).toMatchObject([{ name: "bank.csv" }, { name: "card.csv" }]);
+  expect(commits).toHaveLength(0);
   expect(dialog.getAllByText(/Observed dates/)).toHaveLength(2);
   expect(dialog.getByRole("button", { name: "Import 1 file" })).toBeEnabled();
   await user.keyboard("{Escape}");

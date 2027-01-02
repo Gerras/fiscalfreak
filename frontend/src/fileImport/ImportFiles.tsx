@@ -51,6 +51,7 @@ function ImportDialog({ close, onReview }: { close: () => void; onReview: () => 
   const client = useQueryClient();
   const request = useRef<AbortController>(null);
   const [error, setError] = useState("");
+  const [dragging, setDragging] = useState(false);
   const [result, setResult] = useState<ImportResult>();
   const form = useAppForm({
     defaultValues: { files: [] as SelectedFile[], preview: null as ImportPreview | null },
@@ -119,9 +120,35 @@ function ImportDialog({ close, onReview }: { close: () => void; onReview: () => 
       {([{ files, preview }, busy]) => {
         const count = readyCount(preview);
         const submit = count ? `Import ${count} file${count === 1 ? "" : "s"}` : "Import";
+        /** Send dropped and browsed files through the same batch preview. */
+        function addFiles(selected: File[]) {
+          if (busy || result || selected.length === 0) {
+            return;
+          }
+          const next = selected.map((file) => ({ file, id: crypto.randomUUID() }));
+          void check([...files, ...next]);
+        }
+
         return (
           <Dialog
             open
+            onDragOver={(event) => {
+              event.preventDefault();
+              const allowed = !busy && !result && event.dataTransfer.types.includes("Files");
+              event.dataTransfer.dropEffect = allowed ? "copy" : "none";
+              setDragging(allowed);
+            }}
+            onDragLeave={(event) => {
+              const next = event.relatedTarget;
+              if (!(next instanceof Node) || !event.currentTarget.contains(next)) {
+                setDragging(false);
+              }
+            }}
+            onDrop={(event) => {
+              event.preventDefault();
+              setDragging(false);
+              addFiles(Array.from(event.dataTransfer.files));
+            }}
             onClose={() => {
               if (!busy) {
                 close();
@@ -157,10 +184,8 @@ function ImportDialog({ close, onReview }: { close: () => void; onReview: () => 
                     <FilePicker
                       empty={files.length === 0}
                       disabled={busy}
-                      add={(selected) => {
-                        const next = selected.map((file) => ({ file, id: crypto.randomUUID() }));
-                        void check([...files, ...next]);
-                      }}
+                      dragging={dragging}
+                      add={addFiles}
                     />
                     {error && <Alert>{error}</Alert>}
                     {files.length > 0 && !preview && !error && (
