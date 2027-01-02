@@ -1,9 +1,13 @@
 import { screen, within } from "@testing-library/react";
 import { renderPage } from "./render";
 
-/** Open the import dialog from a live household and use its native picker. */
+/** Start on the requested dashboard tab and open the import dialog. */
 export async function open(path = "/") {
-  const { user } = renderPage(path);
+  return openDialog(renderPage(path).user);
+}
+
+/** Open the dialog on the current dashboard and interact with its file picker. */
+export async function openDialog(user: ReturnType<typeof renderPage>["user"]) {
   const trigger = await screen.findByRole("button", { name: "Import files" });
   await user.click(trigger);
   const dialog = within(await screen.findByRole("dialog", { name: "Import files" }));

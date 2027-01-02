@@ -97,6 +97,31 @@ async def test_commit_reconciles_occurrences_and_posting_without_overwriting_ori
         assert finance_db.read_transactions(db) == rows
 
 
+async def test_pending_duplicates_stay_out_of_actionable_counts(configured):
+    pending = PURCHASE.replace(b"posted", b"pending")
+    files = [csv_file(HEADER + pending + pending + REFUND + REFUND)]
+    result = await preview(configured, files)
+    response = await commit(configured, files, result["token"])
+    assert response.status_code == 200
+    assert response.json()["review"] == 2
+    assert (await configured.get("/api/dashboard")).json()["review_count"] == 2
+
+    attention = (await configured.get("/api/review")).json()
+    assert attention["total_count"] == attention["attention_count"] == 2
+    assert attention["pending_count"] == 2
+    assert all("Uncertain category" in row["review_reason"] for row in attention["items"])
+    queued = (await configured.get("/api/review?queue=pending&sort_by=account")).json()
+    assert queued["total_count"] == 2
+    for row in queued["items"]:
+        assert row["account"] == "Visa"
+        assert row["description"] == "market"
+        assert row["amount"] == 1234
+        assert "Pending, excluded" in row["review_reason"]
+    rows = attention["items"] + queued["items"]
+    assert len({row["id"] for row in rows}) == 4
+    assert all("Identical transaction" in row["review_reason"] for row in rows)
+
+
 @pytest.mark.parametrize("invalid", [
     pytest.param(csv_file(HEADER + PURCHASE.replace(b"visa", b"unknown")), id="unknown-account"),
     pytest.param(csv_file(HEADER + PURCHASE + b"broken\n"), id="malformed-row"),

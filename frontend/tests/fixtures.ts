@@ -121,6 +121,8 @@ export function page(
   };
 }
 export const review: ReviewPage = {
+  attention_count: 1,
+  pending_count: 0,
   page: 1,
   page_size: 25,
   total_pages: 1,
@@ -128,6 +130,7 @@ export const review: ReviewPage = {
   items: [
     {
       id: "review",
+      account: "Visa",
       description: "Mystery charge",
       review_reason: "Check category",
       date: "2026-01-03",

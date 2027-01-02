@@ -245,12 +245,12 @@ def watched_merchants(rec):
     return watched
 
 
-def review_reasons(rows, rec, options):
-    """Stream rows in date order. Earlier charges can flag a purchase within the selected range."""
+def review_queues(rows, rec, options):
+    """Separate posted flags from pending transactions, using earlier charges for repeat checks."""
     watched = watched_merchants(rec)
     # One-time digital purchases outside the register use their first purchase date.
     # Multiple entries on the same day do not establish a recurring pattern.
-    notes = {}
+    notes, pending = {}, {}
     for row in rows:
         date = D(row['date'])
         if options.end and date > options.end:
@@ -281,9 +281,12 @@ def review_reasons(rows, rec, options):
         reason = repeat or reason
         if row['duplicate_flag']:
             reason = (reason + '; ' + row['duplicate_flag']).strip('; ')
-        if reason:
+        if row['status'] == 'pending':
+            # Keep the original CSV flags even when pending transactions count toward spending.
+            pending[row['id']] = reason
+        elif reason:
             notes[row['id']] = reason
-    return notes
+    return notes, pending
 
 def is_spending_transaction(row, include_pending):
     return (row['kind'] in ('expense', 'refund')
@@ -307,13 +310,13 @@ def read_spending(db, key):
 
 def summary(rows,coverage,args,rec):
     data={}; totals=collections.Counter(); review=[]
-    reasons = review_reasons(sorted(rows, key=lambda r: r['date']), rec, args)
+    reasons, pending = review_queues(sorted(rows, key=lambda r: r['date']), rec, args)
     for r in rows:
         date=D(r['date']); key,a,b=period(date,args.cycle_day);r['period']=key
         if (args.start and date<args.start) or (args.end and date>args.end):continue
         d=data.setdefault(key,{'start':a.isoformat(),'end':b.isoformat(),'categories':{},'groceries':{},'merchants':{},'excluded':{},'total':0,'charges':0,'refunds':0,'pending':0,'complete':False})
         r['included']=r['status']=='posted' or args.include_pending
-        r['review_reason'] = reasons.get(r['id'], '')
+        r['review_reason'] = reasons.get(r['id'], pending.get(r['id'], ''))
         if r['status']=='pending' and not args.include_pending:
             d['pending']+=r['amount']
         elif not is_spending_transaction(r, args.include_pending):
@@ -351,7 +354,7 @@ def summary(rows,coverage,args,rec):
     )
     return dict(periods=dict(sorted(data.items())), forecast=forecast,
                 coverage={k:[[a.isoformat(),b.isoformat()] for a,b in v] for k,v in coverage.items()},
-                review_count=len(review), cycle_day=args.cycle_day, net=totals['net']), review
+                review_count=len(reasons), cycle_day=args.cycle_day, net=totals['net']), review
 
 
 def build_report(rows, coverage, options, recurring):
@@ -378,7 +381,7 @@ def write_reports(output, result, review, selected):
         (stage / 'summary.json').write_text(json.dumps(result, indent=2), encoding='utf-8')
         for name in ('ledger.csv', 'review.csv', 'summary.json'):
             (stage / name).replace(output / name)
-    return len(selected), len(review), result["net"]
+    return len(selected), result["review_count"], result["net"]
 
 
 def reconcile(db, paths, *, intake=True):

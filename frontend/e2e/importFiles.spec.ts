@@ -27,7 +27,7 @@ test("remove a rejected CSV, import the rest and recognize the same files after 
   await expect(files.dialog).toContainText("Observed dates · 2027-03-11");
   await files.commit(2);
   await files.dialog.getByRole("button", { name: "Review transactions" }).click();
-  await expect(page.getByRole("table", { name: "Needs review" })).toContainText("$15.25");
+  await expect(page.getByRole("table", { name: "Needs attention" })).toContainText("$15.25");
   await page.getByRole("tab", { name: "Monthly" }).click();
   await expect(files.balance).toHaveValue("2990.00");
   await expect(page.getByRole("spinbutton", { name: "Visa Still due" })).toHaveValue("");

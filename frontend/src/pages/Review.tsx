@@ -1,4 +1,5 @@
 import { Download } from "lucide-react";
+import type { Ref } from "react";
 import type { Dashboard } from "../api/generated";
 import { amountColumn } from "../components/table/amountColumn";
 import { DataTable } from "../components/table/DataTable";
@@ -6,7 +7,15 @@ import { Card, Details } from "../components/ui";
 import { ReviewQueue } from "./ReviewQueue";
 
 /** Place flagged transactions alongside account coverage and excluded movements. */
-export function Review({ data, active }: { data: Dashboard; active: boolean }) {
+export function Review({
+  data,
+  active,
+  ref,
+}: {
+  data: Dashboard;
+  active: boolean;
+  ref?: Ref<() => void>;
+}) {
   const coverage = Object.entries(data.coverage)
     .sort()
     .map(([account, dates]) => ({
@@ -23,7 +32,7 @@ export function Review({ data, active }: { data: Dashboard; active: boolean }) {
   return (
     <>
       <Card
-        title="Needs review"
+        title="Review transactions"
         actions={
           <div className="flex flex-wrap gap-4 text-sm">
             <a href="/review.csv" download className="flex items-center gap-2">
@@ -37,11 +46,7 @@ export function Review({ data, active }: { data: Dashboard; active: boolean }) {
           </div>
         }
       >
-        <p className="mb-3 text-sm leading-relaxed text-muted">
-          These transactions need a second look. Check the Reason column for possible duplicates,
-          unclear categories or charges from cancelled subscriptions.
-        </p>
-        <ReviewQueue active={active} />
+        <ReviewQueue active={active} ref={ref} />
       </Card>
       <h2 className="pt-2 text-lg font-semibold tracking-tight">
         Data Quality &amp; Reconciliation

@@ -56,6 +56,7 @@ test("keyboard navigation moves focus to the new tab and removes stale filters",
 test("the review queue pairs reasons with transactions and provides both CSV links", async () => {
   renderPage("/#review", <Review data={dashboard} active />);
   const row = await screen.findByRole("row", { name: /Mystery charge/ });
+  expect(row).toHaveTextContent("Visa");
   expect(row).toHaveTextContent("Check category");
   expect(row).toHaveTextContent("$3.75");
   expect(screen.getByRole("link", { name: "Review CSV" })).toHaveAttribute("href", "/review.csv");
@@ -63,6 +64,27 @@ test("the review queue pairs reasons with transactions and provides both CSV lin
     "href",
     "/ledger.csv",
   );
+});
+
+test("pending transactions have a separate count and stay out of Needs attention", async () => {
+  server.use(
+    http.get("/api/review", ({ request }) => {
+      const pending = new URL(request.url).searchParams.get("queue") === "pending";
+      return HttpResponse.json({
+        ...review,
+        pending_count: 1,
+        items: pending
+          ? [{ ...review.items[0], id: "pending", description: "Cafe", review_reason: "Pending" }]
+          : review.items,
+      });
+    }),
+  );
+  const { user } = renderPage("/#review", <Review data={dashboard} active />);
+  expect(await screen.findByRole("button", { name: "Needs attention (1)" })).toBePressed();
+  expect(screen.queryByText("Cafe")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Pending (1)" }));
+  expect(await screen.findByRole("table", { name: "Pending" })).toHaveTextContent("Cafe");
+  expect(screen.queryByText("Mystery charge")).toBeNull();
 });
 
 test("coverage and excluded movements open independently from the flagged queue", async () => {
@@ -90,6 +112,6 @@ test("an empty review result is distinguished from a failed request", async () =
     http.get("/api/review", () => HttpResponse.json({ ...review, items: [], total_count: 0 })),
   );
   renderPage("/#review", <Review data={{ ...dashboard, review_count: 0 }} active />);
-  expect(await screen.findByText("No transactions need review.")).toBeVisible();
+  expect(await screen.findByText("All caught up. No transactions need review.")).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
 });

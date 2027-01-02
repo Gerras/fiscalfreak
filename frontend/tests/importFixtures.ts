@@ -2,6 +2,7 @@ import { Blob as NodeBlob, File as NodeFile } from "node:buffer";
 import { HttpResponse, http } from "msw";
 import { vi } from "vitest";
 import type { ImportFile, ImportPreview, ImportResult } from "../src/api/generated";
+import { review } from "./fixtures";
 import { server } from "./server";
 
 /** Supply a recognized CSV with a fictional account and observed dates. */
@@ -53,4 +54,28 @@ export function installImports(...previews: ImportPreview[]) {
     }),
   );
   return { selections, commits };
+}
+
+/** Serve two pages in each queue so imports can exercise pagination and queue selection. */
+export function installReviewPages() {
+  server.use(
+    http.get("/api/review", ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      const page = Number(params.get("page"));
+      const description = params.get("queue") === "pending" ? "Pending charge" : "Posted charge";
+      return HttpResponse.json({
+        ...review,
+        page,
+        total_count: 26,
+        total_pages: 2,
+        attention_count: 26,
+        pending_count: 26,
+        items: Array.from({ length: page === 1 ? 25 : 1 }, (_, i) => ({
+          ...review.items[0],
+          id: String(i),
+          description,
+        })),
+      });
+    }),
+  );
 }
