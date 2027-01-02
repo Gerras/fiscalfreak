@@ -47,6 +47,7 @@ function DashboardView({ data, preview }: { data: Dashboard; preview?: SpendingT
   const [demoMonth, chooseMonth] = useState(months.at(-1) ?? "");
   const visibleTabs = preview ? reportTabs : tabs;
   const navigation = useRef<HTMLElement>(null);
+  const openAttention = useRef<() => void>(null);
   useEffect(() => {
     if (preview) {
       return;
@@ -126,7 +127,7 @@ function DashboardView({ data, preview }: { data: Dashboard; preview?: SpendingT
       actuals: <Actuals data={data} />,
       monthly: <Monthly />,
       savings: <Savings />,
-      review: <Review data={data} active={selected === "review"} />,
+      review: <Review data={data} active={selected === "review"} ref={openAttention} />,
       settings: <Settings active={selected === "settings"} />,
     };
 
@@ -168,7 +169,16 @@ function DashboardView({ data, preview }: { data: Dashboard; preview?: SpendingT
   return (
     <DashboardLayout
       data={data}
-      actions={preview ? undefined : <ImportFiles onReview={() => selectTab("review")} />}
+      actions={
+        preview ? undefined : (
+          <ImportFiles
+            onReview={() => {
+              selectTab("review");
+              openAttention.current?.();
+            }}
+          />
+        )
+      }
     >
       {preview ? (
         sections()

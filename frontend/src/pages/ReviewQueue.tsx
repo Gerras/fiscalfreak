@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { type Ref, useImperativeHandle, useState } from "react";
 import { getReview, type ReviewItem } from "../api/generated";
 import { getReviewOptions } from "../api/generated/@tanstack/react-query.gen";
 import { DataTable, type TableColumn } from "../components/table/DataTable";
@@ -28,10 +28,18 @@ const columns = [
   { id: "review_reason", header: "Reason", value: (row) => row.review_reason },
 ] satisfies (TableColumn<ReviewItem> & { id: keyof ReviewItem })[];
 
-/** Fetch review pages only when the review tab is active. */
-export function ReviewQueue({ active }: { active: boolean }) {
+/** Fetch only on the active tab and let the import action open Needs attention on page one. */
+export function ReviewQueue({ active, ref }: { active: boolean; ref?: Ref<() => void> }) {
   const [queue, setQueue] = useState<"attention" | "pending">("attention");
   const { state, query: paging } = useServerTable("review", columns);
+  useImperativeHandle(
+    ref,
+    () => () => {
+      setQueue("attention");
+      state.setPage(1);
+    },
+    [state.setPage],
+  );
   const query = { ...paging, queue };
   const result = useQuery({
     ...getReviewOptions({ query }),

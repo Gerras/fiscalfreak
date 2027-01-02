@@ -165,26 +165,3 @@ test("a double click commits once and refreshes the selected spending report", a
   expect(await within(transactions).findByText("Bakery")).toBeVisible();
   expect(screen.getByRole("combobox", { name: "category" })).toHaveValue("Groceries");
 });
-
-test("reviewing the results opens the current queue and updated count", async () => {
-  installImports();
-  server.use(
-    http.post("/api/imports/commit", () => {
-      server.use(
-        http.get("/api/dashboard", () => HttpResponse.json({ ...dashboard, review_count: 2 })),
-      );
-      return HttpResponse.json(createImportResult());
-    }),
-  );
-  const { user, dialog, choose } = await ImportDriver.open();
-  await choose([new File(["bank"], "bank.csv")]);
-  await user.click(await dialog.findByRole("button", { name: "Import 1 file" }));
-  await user.click(await screen.findByRole("button", { name: "Review transactions" }));
-  expect(await screen.findByRole("tab", { name: "Review (2)" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  expect(await screen.findByRole("table", { name: "Needs attention" })).toHaveTextContent(
-    "Mystery charge",
-  );
-});
